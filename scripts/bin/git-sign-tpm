@@ -12,7 +12,9 @@
 #     signs without asking until GIT_SIGN_TTL seconds (default 600) after the PIN was
 #     entered, the terminal closes, the screen locks, or `git-sign-lock` is run.
 #     Using the cache does not extend it.
-#   * No terminal (GUIs, editors, background programs): a GNOME PIN dialog, every
+#   * No terminal (agents' shells, GUIs, editors, background programs): a tmux popup
+#     on your attached client if the caller runs inside tmux (works over SSH), else a
+#     GNOME PIN dialog that closes after 60 s. Asked every
 #     time, and nothing is cached.
 # Other ssh-keygen operations (verify, find-principals, ...) pass straight through.
 #
@@ -21,6 +23,7 @@
 set -uo pipefail
 
 TTL=${GIT_SIGN_TTL:-600}
+POPUP_WAIT=${GIT_SIGN_POPUP_WAIT:-90}   # under the 2-min limit agent shells often have
 RUNTIME=${XDG_RUNTIME_DIR:-/run/user/$UID}
 BASE=${GIT_SIGN_DIR:-$RUNTIME/git-sign}
 SELF=$(readlink -f "$0")
@@ -113,14 +116,52 @@ read_pin_tty() {
   [[ -n $pin ]] && printf '%s' "$pin"
 }
 
+# No terminal, but running inside tmux (e.g. an agent's shell in one of your panes):
+# ask in a popup on the most recently active client attached to that session, which
+# works over SSH. Returns 0 with the PIN, 1 if refused or timed out, 2 if unavailable.
+read_pin_tmux() {
+  [[ -n ${TMUX:-} ]] && command -v tmux >/dev/null || return 2
+  local sess client w chan pin
+  sess=$(tmux display-message -p -t "${TMUX_PANE:-}" '#{session_id}' 2>/dev/null) || return 2
+  client=$(tmux list-clients -t "$sess" -F '#{client_activity} #{client_name}' 2>/dev/null \
+           | sort -rn | awk 'NR==1 {print $2}')
+  [[ -n $client ]] || return 2
+  w=$BASE/popup.$$; chan=git-sign-$$
+  mkdir -m 700 "$w" || return 2
+  tmux display-popup -c "$client" -E -w 80% -h 11 -T " git signing " \
+    "$(printf '%q ' "$SELF" --popup "$w/pin" "$chan" "$1")" 9>&- &
+  if ! timeout "$POPUP_WAIT" tmux wait-for "$chan"; then
+    tmux display-popup -C -c "$client" 2>/dev/null
+    echo "git-sign-tpm: no answer in the tmux popup within ${POPUP_WAIT}s" >&2
+  fi
+  pin=$(cat "$w/pin" 2>/dev/null); rm -rf -- "$w"
+  [[ -n $pin ]] || return 1
+  printf '%s' "$pin"
+}
+
+# Last resort: a GNOME dialog on the desktop. Closes itself after 60 s, since over
+# SSH nobody may be there to see it.
 read_pin_gui() {
   local desc out pin
+  command -v pinentry-gnome3 >/dev/null || return 2
+  [[ $(screen_locked) == true ]] && return 2
   desc=${1//%/%25}
-  out=$(printf 'SETTITLE git signing\nSETDESC Signing %s%%0A%%0ANot cached: no terminal.\nSETPROMPT TPM PIN:\nGETPIN\nBYE\n' "$desc" \
-        | pinentry-gnome3 2>/dev/null) || true
+  out=$(printf 'SETTIMEOUT 60\nSETTITLE git signing\nSETDESC Signing %s%%0A%%0ANot cached: no terminal.\nSETPROMPT TPM PIN:\nGETPIN\nBYE\n' "$desc" \
+        | timeout 70 pinentry-gnome3 2>/dev/null) || true
   pin=$(printf '%s\n' "$out" | sed -n 's/^D //p')
   [[ -n $pin ]] || return 1
   printf '%b' "${pin//%/\\x}"
+}
+
+read_pin_noterm() {
+  local pin rc
+  pin=$(read_pin_tmux "$1"); rc=$?
+  ((rc == 0)) && { printf '%s' "$pin"; return 0; }
+  ((rc == 1)) && return 1
+  pin=$(read_pin_gui "$1"); rc=$?
+  ((rc == 0)) && { printf '%s' "$pin"; return 0; }
+  ((rc == 2)) && echo "git-sign-tpm: no terminal, tmux client or desktop to ask for the PIN; commit from your own terminal" >&2
+  return 1
 }
 
 sign_with() { SSH_AUTH_SOCK=$1/sock ssh-keygen "${ARGS[@]}"; }
@@ -128,6 +169,13 @@ sign_with() { SSH_AUTH_SOCK=$1/sock ssh-keygen "${ARGS[@]}"; }
 # --- control commands ---
 case ${1:-} in
   --watch) shift; watch_cache "$@"; exit 0 ;;
+  --popup)   # out-file channel description; runs inside the tmux popup
+    out=$2 chan=$3
+    trap 'tmux wait-for -S "$chan"' EXIT
+    printf '\n  Signing %s\n\n  Requested by a program with no terminal of its own.\n  Not cached: it asks every time.\n\n  TPM PIN (Enter on empty or Ctrl-C to refuse): ' "$4"
+    IFS= read -rs pin || exit 1
+    [[ -n $pin ]] && ( umask 077; printf '%s' "$pin" >"$out" )
+    exit 0 ;;
   --lock)
     if [[ ${2:-} == --all ]]; then
       for d in "$BASE"/*/; do [[ -d $d ]] && teardown "${d%/}"; done
@@ -187,7 +235,7 @@ if id=$(terminal_id) && { : >/dev/tty; } 2>/dev/null; then
   teardown "$d"; die "signing failed (wrong PIN?); nothing cached"
 else
   d=$BASE/oneshot.$$
-  pin=$(read_pin_gui "$desc") || die "no PIN entered; not signed"
+  pin=$(read_pin_noterm "$desc") || die "no PIN entered; not signed"
   start_agent "$d" "$keydir" || { teardown "$d"; die "could not start ssh-tpm-agent"; }
   ( umask 077; printf '%s' "$pin" >"$d/pin" ); unset pin
   sign_with "$d"; rc=$?

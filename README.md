@@ -661,8 +661,13 @@ unlocked. You type the PIN yourself, and other programs cannot sign silently.
   the cache does not extend it. Closing the pane, locking the screen, or running
   `git-sign-lock` (`--all` for every terminal) clears it sooner. A rebase that
   re-signs ten commits asks once.
-- **With no terminal** (git GUIs, editors, background tools, AI agents' shells) a
-  GNOME PIN dialog appears every time, and nothing is cached.
+- **With no terminal** (AI agents' shells, git GUIs, editors, background tools)
+  the PIN is asked for every time and never cached. If the caller runs inside
+  tmux, a popup opens on your most recently active client attached to that
+  session, which works over SSH. It shows what is being signed and closes
+  unanswered after 90 s (`GIT_SIGN_POPUP_WAIT`). Outside tmux, a GNOME dialog
+  appears instead and closes after 60 s. With neither, signing fails at once and
+  says to commit from your terminal.
 - `git-sign-tpm --status` lists live caches. `GIT_SIGN_TTL` (seconds) changes the
   limit.
 
