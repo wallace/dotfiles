@@ -1,0 +1,196 @@
+#!/usr/bin/env bash
+# git-sign-tpm: git's gpg.ssh.program for a PIN-protected, TPM-sealed signing key,
+# with a sudo-style PIN cache per terminal.
+#
+#   git config gpg.ssh.program /path/to/git-sign-tpm
+#   git config user.signingkey ~/.local/share/git-signing/id_ecdsa_tpm.pub   # .tpm beside it
+#
+# The key lives outside ~/.ssh (which ssh-tpm-agent searches, subfolders included),
+# so the always-on agent never loads it.
+# Each signature goes through a private ssh-tpm-agent that loads only that key:
+#   * In a terminal: the PIN is asked for there, once; that terminal (tmux pane) then
+#     signs without asking until GIT_SIGN_TTL seconds (default 600) after the PIN was
+#     entered, the terminal closes, the screen locks, or `git-sign-lock` is run.
+#     Using the cache does not extend it.
+#   * No terminal (GUIs, editors, background programs): a GNOME PIN dialog, every
+#     time, and nothing is cached.
+# Other ssh-keygen operations (verify, find-principals, ...) pass straight through.
+#
+#   git-sign-tpm --status        list live caches
+#   git-sign-tpm --lock [--all]  forget the PIN for this terminal (or every terminal)
+set -uo pipefail
+
+TTL=${GIT_SIGN_TTL:-600}
+RUNTIME=${XDG_RUNTIME_DIR:-/run/user/$UID}
+BASE=${GIT_SIGN_DIR:-$RUNTIME/git-sign}
+SELF=$(readlink -f "$0")
+export DBUS_SESSION_BUS_ADDRESS=${DBUS_SESSION_BUS_ADDRESS:-unix:path=$RUNTIME/bus}
+
+die() { echo "git-sign-tpm: $*" >&2; exit 1; }
+
+# --- askpass mode: ssh-tpm-agent runs us as SSH_ASKPASS. Hand over the PIN once. ---
+if [[ ${GIT_SIGN_ASKPASS:-} == 1 ]]; then
+  f=${GIT_SIGN_PINFILE:-}
+  [[ -n $f && -f $f ]] || exit 1      # no PIN waiting (e.g. a retry after a wrong PIN)
+  cat -- "$f"; rm -f -- "$f"; exit 0
+fi
+
+# Start time of a process (clock ticks since boot): tells a reused PID/tty apart.
+start_time() {
+  local s; s=$(cat "/proc/$1/stat" 2>/dev/null) || return 1
+  s=${s##*) }; set -- $s; echo "${20}"
+}
+
+# Identity of the calling terminal: tty + session leader + its start time.
+terminal_id() {
+  local tty sid st
+  tty=$(ps -o tty= -p $$ | tr -d ' ')
+  [[ -n $tty && $tty != "?" ]] || return 1
+  sid=$(ps -o sid= -p $$ | tr -d ' '); st=$(start_time "$sid") || return 1
+  echo "${tty//\//-}.$sid.$st"
+}
+
+agent_pid() { cat "$1/agent.pid" 2>/dev/null; }
+agent_ok() {
+  local pid; pid=$(agent_pid "$1") || return 1
+  [[ -n $pid && -r /proc/$pid/cmdline ]] && tr '\0' ' ' <"/proc/$pid/cmdline" | grep -qF -- "$1/sock"
+}
+teardown() {
+  local d=$1
+  [[ $d == "$BASE"/* ]] || return 1
+  agent_ok "$d" && kill "$(agent_pid "$d")" 2>/dev/null
+  rm -rf -- "$d"
+}
+
+start_agent() {   # dir keydir
+  local d=$1 kd=$2 i pid
+  (( ${#d} + 5 < 108 )) || { echo "git-sign-tpm: socket path too long: $d/sock" >&2; return 1; }
+  mkdir -m 700 "$d" || return 1
+  GIT_SIGN_ASKPASS=1 GIT_SIGN_PINFILE=$d/pin SSH_ASKPASS=$SELF SSH_ASKPASS_REQUIRE=force \
+    setsid ssh-tpm-agent -l "$d/sock" --key-dir "$kd" </dev/null >/dev/null 2>&1 9>&- &
+  for i in {1..40}; do
+    if SSH_AUTH_SOCK=$d/sock ssh-add -l >/dev/null 2>&1; then
+      pid=$(pgrep -f -- "-l $d/sock") && { echo "$pid" >"$d/agent.pid"; return 0; }
+    fi
+    sleep 0.25
+  done
+  pkill -f -- "-l $d/sock"; return 1
+}
+
+screen_locked() {
+  gdbus call --session --dest org.gnome.ScreenSaver --object-path /org/gnome/ScreenSaver \
+    --method org.gnome.ScreenSaver.GetActive 2>/dev/null | grep -q true && echo true || echo false
+}
+
+# --- watcher: tears a terminal's cache down when any limit is hit ---
+watch_cache() {   # dir sid starttime lockfile
+  local d=$1 sid=$2 st=$3 lock=$4 was now l
+  was=$(screen_locked)
+  while sleep 2; do
+    [[ -d $d ]] || exit 0
+    agent_ok "$d" || break
+    now=$(date +%s); (( now >= $(cat "$d/expires" 2>/dev/null || echo 0) )) && break
+    [[ $(start_time "$sid") == "$st" ]] || break          # terminal/pane closed
+    l=$(screen_locked); [[ $was == false && $l == true ]] && break; was=$l
+  done
+  exec 9>"$lock"; flock 9; teardown "$d"
+}
+
+describe() {   # buffer file -> "commit in repo: subject"
+  local f=$1 repo kind subj
+  repo=$(basename "$(git rev-parse --show-toplevel 2>/dev/null || pwd)")
+  if head -1 "$f" | grep -q '^object '; then kind=tag; subj=$(sed -n 's/^tag //p' "$f" | head -1)
+  else kind=commit; subj=$(awk 'b{print; exit} /^$/{b=1}' "$f"); fi
+  echo "$kind in $repo: ${subj:-(no message)}"
+}
+
+read_pin_tty() {
+  local pin
+  local span=$((TTL/60)) unit=min; ((TTL < 60)) && span=$TTL unit=s
+  printf '\nSigning %s\nTPM PIN (caches in this terminal for %d %s): ' "$1" "$span" "$unit" >/dev/tty
+  IFS= read -rs pin </dev/tty || return 1
+  printf '\n' >/dev/tty
+  [[ -n $pin ]] && printf '%s' "$pin"
+}
+
+read_pin_gui() {
+  local desc out pin
+  desc=${1//%/%25}
+  out=$(printf 'SETTITLE git signing\nSETDESC Signing %s%%0A%%0ANot cached: no terminal.\nSETPROMPT TPM PIN:\nGETPIN\nBYE\n' "$desc" \
+        | pinentry-gnome3 2>/dev/null) || true
+  pin=$(printf '%s\n' "$out" | sed -n 's/^D //p')
+  [[ -n $pin ]] || return 1
+  printf '%b' "${pin//%/\\x}"
+}
+
+sign_with() { SSH_AUTH_SOCK=$1/sock ssh-keygen "${ARGS[@]}"; }
+
+# --- control commands ---
+case ${1:-} in
+  --watch) shift; watch_cache "$@"; exit 0 ;;
+  --lock)
+    if [[ ${2:-} == --all ]]; then
+      for d in "$BASE"/*/; do [[ -d $d ]] && teardown "${d%/}"; done
+      echo "PIN forgotten in every terminal."
+    else
+      id=$(terminal_id) || die "not in a terminal (use --all)"
+      [[ -d $BASE/$id ]] && teardown "$BASE/$id"
+      echo "PIN forgotten in this terminal."
+    fi
+    exit 0 ;;
+  --status)
+    me=$(terminal_id 2>/dev/null || true); now=$(date +%s); n=0
+    for d in "$BASE"/*/; do
+      d=${d%/}; [[ -d $d ]] && agent_ok "$d" || continue
+      left=$(( $(cat "$d/expires") - now )); n=$((n+1))
+      printf '%-8s %2dm%02ds left%s\n' "$(basename "$d" | cut -d. -f1 | tr - /)" $((left/60)) $((left%60)) \
+        "$([[ $(basename "$d") == "$me" ]] && echo '  (this terminal)')"
+    done
+    ((n)) || echo "No cached PINs."
+    exit 0 ;;
+esac
+
+# --- called by git ---
+ARGS=("$@"); op=""; key=""
+for ((i=1; i<=$#; i++)); do
+  case ${!i} in
+    -Y) j=$((i+1)); op=${!j} ;;
+    -f) j=$((i+1)); key=${!j} ;;
+  esac
+done
+[[ $op == sign ]] || exec ssh-keygen "$@"
+[[ -n $key ]] || die "no -f key given"
+key=${key/#\~/$HOME}
+[[ -f ${key%.pub}.tpm ]] || die "no TPM key ${key%.pub}.tpm beside $key"
+keydir=$(dirname "$key"); buffer=${!#}
+
+mkdir -p -m 700 "$BASE"; chmod 700 "$BASE"
+desc=$(describe "$buffer")
+
+if id=$(terminal_id) && { : >/dev/tty; } 2>/dev/null; then
+  d=$BASE/$id; lock=$BASE/$id.lock
+  exec 9>"$lock"; flock 9
+  if [[ -d $d ]] && agent_ok "$d" && (( $(date +%s) < $(cat "$d/expires" 2>/dev/null || echo 0) )); then
+    sign_with "$d" && exit 0
+  fi
+  [[ -d $d ]] && teardown "$d"
+  pin=$(read_pin_tty "$desc") || die "no PIN entered; not signed"
+  start_agent "$d" "$keydir" || { teardown "$d"; die "could not start ssh-tpm-agent"; }
+  ( umask 077; printf '%s' "$pin" >"$d/pin" ); unset pin
+  echo $(( $(date +%s) + TTL )) >"$d/expires"
+  if sign_with "$d"; then
+    rm -f "$d/pin"
+    sid=$(echo "$id" | cut -d. -f2); st=$(echo "$id" | cut -d. -f3)
+    setsid "$SELF" --watch "$d" "$sid" "$st" "$lock" </dev/null >/dev/null 2>&1 9>&- &
+    exit 0
+  fi
+  teardown "$d"; die "signing failed (wrong PIN?); nothing cached"
+else
+  d=$BASE/oneshot.$$
+  pin=$(read_pin_gui "$desc") || die "no PIN entered; not signed"
+  start_agent "$d" "$keydir" || { teardown "$d"; die "could not start ssh-tpm-agent"; }
+  ( umask 077; printf '%s' "$pin" >"$d/pin" ); unset pin
+  sign_with "$d"; rc=$?
+  teardown "$d"
+  ((rc == 0)) || die "signing failed (wrong PIN?)"
+fi

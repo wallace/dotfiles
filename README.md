@@ -207,7 +207,8 @@ fatal: failed to write commit object
 
 Fix it in 1Password → **Settings → Developer → Use the SSH agent**, which
 creates `~/.1password/agent.sock`. Running 1Password is not enough on its own —
-the integration is a separate toggle.
+the integration is a separate toggle. To sign without 1Password at all on a
+machine with a TPM, see [git-sign-tpm](#git-sign-tpm-commit-signing-without-1password).
 
 Finally, `Super+.` stays dead until you install the Emoji Copy extension by
 hand — the provisioning script sets up the font, frees the hotkey, and
@@ -648,6 +649,60 @@ $ journalctl --user -u signal-cli          # if messages stop arriving
 
 While it runs, any other `signal-cli` command fails on the account lock; stop the service
 first. Needs `jq` and `socat`.
+
+### git-sign-tpm (commit signing without 1Password)
+
+An alternative signer for a Linux box with a TPM: commits are signed with a
+TPM-sealed key that has a PIN, so signing does not depend on 1Password being
+unlocked. You type the PIN yourself, and other programs cannot sign silently.
+
+- **In a terminal** the PIN is asked for there, then cached for *that terminal
+  only* (each tmux pane is separate) for 10 minutes from when you typed it. Using
+  the cache does not extend it. Closing the pane, locking the screen, or running
+  `git-sign-lock` (`--all` for every terminal) clears it sooner. A rebase that
+  re-signs ten commits asks once.
+- **With no terminal** (git GUIs, editors, background tools, AI agents' shells) a
+  GNOME PIN dialog appears every time, and nothing is cached.
+- `git-sign-tpm --status` lists live caches. `GIT_SIGN_TTL` (seconds) changes the
+  limit.
+
+How: each signature goes through a private `ssh-tpm-agent` that loads only the
+git key, on a socket under `$XDG_RUNTIME_DIR/git-sign/`. A watcher kills it, and
+the PIN with it, when any limit is hit. A terminal is identified by its tty plus
+the start time of its session leader, so a reused tty number never inherits a
+cache. Verification (`git log --show-signature`) passes straight to `ssh-keygen`.
+Anything running as you inside that terminal during the window can sign — run
+`git-sign-lock` before running untrusted code.
+
+`stow scripts` links `bin/git-sign-tpm` and `bin/git-sign-lock` → `~/bin/`. Setup,
+once per machine:
+
+```
+$ sudo apt install ssh-tpm-agent keyutils     # keyutils: see below
+$ mkdir -m 700 ~/.local/share/git-signing
+$ ssh-tpm-keygen -f ~/.local/share/git-signing/id_ecdsa_tpm -C "git signing ($(hostname), TPM)"   # set a PIN
+$ cat >> ~/.dotoverrides/gitconfig <<EOF
+[user]
+	signingkey = $HOME/.local/share/git-signing/id_ecdsa_tpm.pub
+[gpg "ssh"]
+	program = $HOME/bin/git-sign-tpm
+EOF
+$ echo "$(git config user.email) $(cut -d' ' -f1,2 ~/.local/share/git-signing/id_ecdsa_tpm.pub)" >> ~/.ssh/allowed_signers
+$ gh auth refresh -h github.com -s admin:ssh_signing_key
+$ gh ssh-key add --type signing -t "$(hostname) TPM" ~/.local/share/git-signing/id_ecdsa_tpm.pub
+```
+
+`~/.dotoverrides/gitconfig` is machine-local and included last, so it overrides the
+1Password signer from `.gitconfig-linux` on this box only; delete it to switch back.
+Gotchas, each found the hard way:
+
+- **Keep the key out of `~/.ssh`.** The always-on `ssh-tpm-agent` loads every
+  `.tpm` key under `~/.ssh`, subfolders included, and would offer it to any program.
+- **`keyutils` is required.** Without `/sbin/request-key` the agent fails on every
+  PIN-protected key with `failed getting pin for key: no such file or directory`
+  and never prompts. Homebrew's `keyutils` does not provide it.
+- **Don't guess the PIN.** Repeated wrong PINs trip the TPM's dictionary-attack
+  lockout.
 
 ## Platform Notes
 

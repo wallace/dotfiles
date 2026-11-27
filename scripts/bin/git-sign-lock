@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Forget the cached git-signing PIN for this terminal (like `sudo -k`); --all for every terminal.
+exec "$(dirname "$(readlink -f "$0")")/git-sign-tpm" --lock "$@"
