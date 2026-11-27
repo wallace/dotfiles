@@ -145,6 +145,12 @@ rbenv/.rbenv/version
 # Claude update, so it is generated state rather than configuration.
 copilot-cli/.local/bin/claude
 
+# Third-party programs installed into ~/.local/bin, which is a stow symlink into
+# this package: the ActivityWatch window watcher (run by aw-awatcher.service) and
+# the Unity CLI. Large binaries with their own licenses; reinstall, don't commit.
+copilot-cli/.local/bin/aw-awatcher
+copilot-cli/.local/bin/unity
+
 # Mail working files. ~/.mutt is a stow symlink back into this repo, so
 # neomutt's message cache and temp files land *inside the working tree*.
 # Ignore the contents while keeping the directories themselves tracked --

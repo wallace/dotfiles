@@ -1,28 +1,10 @@
 {
-  "alwaysThinkingEnabled": false,
-  "editorMode": "vim",
-  "enabledPlugins": {
-    "ruby-lsp@claude-plugins-official": true,
-    "frontend-design@claude-plugins-official": false
-  },
-  "extraKnownMarketplaces": {
-    "claude-code-plugins": {
-      "source": {
-        "source": "github",
-        "repo": "anthropics/claude-code"
-      }
-    }
-  },
   "permissions": {
     "allow": [
       "Bash(colima status:*)"
     ],
     "defaultMode": "auto"
   },
-  "skipDangerousModePermissionPrompt": true,
-  "skipWorkflowUsageWarning": true,
-  "theme": "auto",
-  "tui": "fullscreen",
   "hooks": {
     "SessionStart": [
       {
@@ -82,5 +64,24 @@
         ]
       }
     ]
-  }
+  },
+  "enabledPlugins": {
+    "ruby-lsp@claude-plugins-official": true,
+    "frontend-design@claude-plugins-official": false
+  },
+  "extraKnownMarketplaces": {
+    "claude-code-plugins": {
+      "source": {
+        "source": "github",
+        "repo": "anthropics/claude-code"
+      }
+    }
+  },
+  "alwaysThinkingEnabled": false,
+  "tui": "fullscreen",
+  "skipDangerousModePermissionPrompt": true,
+  "skipWorkflowUsageWarning": true,
+  "theme": "auto",
+  "editorMode": "vim",
+  "agentPushNotifEnabled": true
 }

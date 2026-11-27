@@ -1,0 +1,38 @@
+#!/usr/bin/python3
+# Unlock the GNOME login keyring from an SSH session (e.g. after autologin left it locked).
+# Talks to the running keyring daemon over the session D-Bus; the password is read hidden and never stored.
+import getpass, os, sys
+import gi
+gi.require_version("Gio", "2.0")
+from gi.repository import Gio, GLib
+
+if "DBUS_SESSION_BUS_ADDRESS" not in os.environ:
+    os.environ["DBUS_SESSION_BUS_ADDRESS"] = f"unix:path=/run/user/{os.getuid()}/bus"
+
+bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+SVC, PATH, COLL = "org.freedesktop.secrets", "/org/freedesktop/secrets", "/org/freedesktop/secrets/collection/login"
+
+def call(path, iface, method, args, rtype):
+    return bus.call_sync(SVC, path, iface, method, args, GLib.VariantType(rtype),
+                         Gio.DBusCallFlags.NONE, -1, None).unpack()
+
+def locked():
+    return call(COLL, "org.freedesktop.DBus.Properties", "Get",
+                GLib.Variant("(ss)", ("org.freedesktop.Secret.Collection", "Locked")), "(v)")[0]
+
+if not locked():
+    print("Login keyring is already unlocked.")
+    sys.exit(0)
+
+pw = getpass.getpass("Login password: ").encode()
+_, session = call(PATH, "org.freedesktop.Secret.Service", "OpenSession",
+                  GLib.Variant("(sv)", ("plain", GLib.Variant("s", ""))), "(vo)")
+try:
+    call(PATH, "org.gnome.keyring.InternalUnsupportedGuiltRiddenInterface", "UnlockWithMasterPassword",
+         GLib.Variant("(o(oayays))", (COLL, (session, b"", pw, "text/plain"))), "()")
+except GLib.Error as e:
+    sys.exit(f"Unlock failed: {e.message}")
+finally:
+    call(session, "org.freedesktop.Secret.Session", "Close", None, "()")
+
+print("Unlocked." if not locked() else "Still locked (wrong password?)")

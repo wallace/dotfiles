@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Append one sample of Wi-Fi link + internet quality to ~/.local/share/wifi-log/YYYY-MM.csv
+set -u
+IFACE=${WIFI_LOG_IFACE:-wlp15s0}
+INET=${WIFI_LOG_INET:-1.1.1.1}
+DIR=${XDG_DATA_HOME:-$HOME/.local/share}/wifi-log
+OUT="$DIR/$(date +%Y-%m).csv"
+mkdir -p "$DIR"
+
+GW=$(ip route show default dev "$IFACE" 2>/dev/null | awk '{print $3; exit}')
+
+# ping <host> -> "loss_pct,avg_ms,max_ms"
+pingstat() {
+  [ -z "$1" ] && { echo ",,"; return; }
+  ping -c 10 -i 0.2 -W 1 -q "$1" 2>/dev/null | awk -F'[ /,%]+' '
+    /packet loss/ { for (i=1;i<=NF;i++) if ($(i+1)=="packet" && $(i+2)=="loss") loss=$i }
+    /^rtt/        { avg=$8; max=$9 }
+    END { printf "%s,%s,%s\n", (loss==""?100:loss), avg, max }'
+}
+
+pingstat "$GW"   > "$DIR/.gw.$$"   &
+pingstat "$INET" > "$DIR/.inet.$$" &
+
+LINK=$(iw dev "$IFACE" station dump 2>/dev/null | awk -F'\t' '
+  { sub(/ +$/, "", $2) }
+  /^Station/        { split($0,a," "); bssid=a[2] }
+  $2=="signal:"     { split($3,s," "); sig=s[1] }
+  $2=="signal avg:" { split($3,s," "); sigavg=s[1] }
+  $2=="tx bitrate:" { split($3,s," "); txr=s[1] }
+  $2=="rx bitrate:" { split($3,s," "); rxr=s[1] }
+  $2=="tx packets:" { txp=$3 }
+  $2=="tx retries:" { txre=$3 }
+  $2=="tx failed:"  { txf=$3 }
+  $2=="beacon loss:"{ bl=$3 }
+  END { printf "%s,%s,%s,%s,%s,%s,%s,%s,%s", bssid,sig,sigavg,txr,rxr,txp,txre,txf,bl }')
+FREQ=$(iw dev "$IFACE" link 2>/dev/null | awk '/freq:/ {print $2}')
+[ -z "$LINK" ] && LINK=",,,,,,,,"
+
+wait
+GWS=$(cat "$DIR/.gw.$$"); INETS=$(cat "$DIR/.inet.$$"); rm -f "$DIR/.gw.$$" "$DIR/.inet.$$"
+
+[ -f "$OUT" ] || echo "time,bssid,freq_mhz,signal_dbm,signal_avg_dbm,tx_mbps,rx_mbps,tx_packets,tx_retries,tx_failed,beacon_loss,gw_loss_pct,gw_avg_ms,gw_max_ms,inet_loss_pct,inet_avg_ms,inet_max_ms" > "$OUT"
+BSSID=${LINK%%,*}; REST=${LINK#*,}
+echo "$(date -Iseconds),$BSSID,$FREQ,$REST,$GWS,$INETS" >> "$OUT"
