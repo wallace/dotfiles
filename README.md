@@ -587,6 +587,68 @@ arrangement. That assumes exactly that: if two claudes ever share a tmux session
 would fight over the name on every hook, so the script detects it, leaves the name alone
 and says which session it skipped.
 
+### sig-send / sig-recv
+
+Send and read Signal messages from the terminal, built on
+[signal-cli](https://github.com/AsamK/signal-cli) (`brew install signal-cli`, linked to
+the phone as a secondary device with `signal-cli link`).
+
+```
+$ sig-send alice "running late"            # -a FILE attaches; text can also come on stdin
+$ sig-recv alice 2d                        # scrollback: 30m, 6h, 2d, 1w or all (default 1d)
+$ sig-recv alice -f                        # scrollback, then print new messages as they arrive
+$ sig-recv 2d                              # every configured contact; your lines read Me→ALICE
+```
+
+`stow scripts` links `bin/sig-send`, `bin/sig-recv` and the shared `bin/sig-common.sh` →
+`~/bin/`.
+
+**Public-repo note:** the scripts hold no names or numbers. Your own Signal number and
+your contacts live in `~/.config/sig/contacts` (or `$SIG_CONTACTS`), which is not in this
+repo — keep it `chmod 600`:
+
+```
+account=+15551234567
+alice=+15557654321
+```
+
+**History is local.** signal-cli keeps no message history, and receiving takes messages
+off the server for good, so everything received is appended raw (JSON lines, every sender,
+not just configured contacts) to `~/.local/share/signal-log/messages.jsonl`; `sig-send`
+adds what you send. Scrollback reaches back only as far as that log does. The log carries
+senders' Signal names, so it stays out of repos too.
+
+**Run signal-cli as a service** so you can send while `sig-recv -f` is listening:
+signal-cli locks the account, so only one copy can run at a time. With the daemon up,
+`sig-send` talks to its socket and `sig-recv` only reads the log; without it, both fall
+back to running signal-cli themselves, and `-f` then blocks sending. The unit carries
+your number, so it is not committed either — create
+`~/.config/systemd/user/signal-cli.service`:
+
+```
+[Unit]
+Description=signal-cli daemon (JSON-RPC socket; logs received messages)
+After=network-online.target
+
+[Service]
+ExecStartPre=/usr/bin/mkdir -p %h/.local/share/signal-log
+ExecStart=/home/linuxbrew/.linuxbrew/bin/signal-cli -a +15551234567 -o json daemon --socket %t/signal-cli/socket --receive-mode on-start
+StandardOutput=append:%h/.local/share/signal-log/messages.jsonl
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target
+```
+
+```
+$ systemctl --user enable --now signal-cli.service
+$ journalctl --user -u signal-cli          # if messages stop arriving
+```
+
+While it runs, any other `signal-cli` command fails on the account lock; stop the service
+first. Needs `jq` and `socat`.
+
 ## Platform Notes
 
 ### Mail (neomutt + Gmail)
