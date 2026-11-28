@@ -1,0 +1,60 @@
+# Tether's daemon: bridges the iPhone to this machine -- SMS/iMessage (MAP),
+# contacts (PBAP) and notification mirroring (ANCS) over Bluetooth, clipboard
+# and files over WiFi. See https://github.com/zackb/tether.
+#
+# Without this unit, tetherd exists only when some `tether` CLI call forks it,
+# and then it belongs to whatever started that call -- one that came up inside
+# a `timeout` received the SIGTERM meant for the CLI. Under systemd it is
+# started once, at login, in its own cgroup.
+#
+# tetherd (0.2.17) does not exit on SIGTERM. Its handler only clears a flag:
+# nothing wakes the main thread's epoll_wait, and the signal often lands on one
+# of its glib/gdbus threads anyway, so the loop never looks. A signal before
+# the loop starts is lost outright (run() re-sets the flag), and the handler
+# then nulls its own loop pointer, so every later signal is a no-op. Every stop
+# therefore ends in SIGKILL; see TimeoutStopSec below.
+#
+# Bluetooth prerequisites live outside this repo (system-level, set up once):
+# BlueZ >= 5.86 started with --experimental, and tether-btclass@hci0.service
+# enabled. `tether --bt-setup` lists whatever is still missing.
+[Unit]
+Description=Tether daemon (iPhone messages, notifications and clipboard)
+Documentation=https://github.com/zackb/tether
+
+[Service]
+Type=simple
+# Any `tether` client that finds no daemon forks its own, with no way to turn
+# that off, so a CLI or GTK call landing in the seconds this unit is stopped
+# leaves a stray tetherd outside systemd. Its flock on tetherd.lock then makes
+# ours exit "already running" on every restart, forever. Kill whatever holds
+# the lock -- the stray and any of its children, which inherit the fd since it
+# is not close-on-exec -- before starting. If the dying holder has not let go
+# by the time tetherd checks, the start fails once and Restart= tries again.
+ExecStartPre=-/usr/bin/fuser -s -k -KILL %t/tether/tetherd.lock
+ExecStart=/usr/bin/tetherd
+# tetherd writes its own log to ~/.local/state/tether/tetherd.log whenever
+# stdout is not a terminal, which is always the case here, so journalctl
+# shows little. Read that file instead.
+
+# Stopping must take the children too. tetherd shells out to btmgmt, and a
+# btmgmt that outlived a SIGKILLed daemon kept the daemon's listening socket
+# open (it is inherited, not close-on-exec), so every CLI call that followed
+# connected and waited forever. control-group is systemd's default; it is
+# spelled out because it is the reason this is safe.
+KillMode=control-group
+# SIGTERM never stops it (see the top of this file), so this is how long every
+# stop or restart takes before systemd SIGKILLs the group. That loses nothing
+# that matters: bluetoothd drops tetherd's agent and LE advertisement, and
+# avahi its mDNS record, when the daemon's D-Bus connection goes away. Keep it
+# short; the default 90s made each restart a minute and a half.
+TimeoutStopSec=5
+
+Restart=on-failure
+RestartSec=5
+
+[Install]
+# default.target, not graphical-session.target: this box is used over SSH and
+# GNOME Remote Desktop as much as at the console, and messages should arrive
+# regardless of how the session started. Pairing confirmations go to the CLI
+# or GTK client that asked for them, so the daemon needs no display.
+WantedBy=default.target

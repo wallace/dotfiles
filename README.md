@@ -650,6 +650,58 @@ $ journalctl --user -u signal-cli          # if messages stop arriving
 While it runs, any other `signal-cli` command fails on the account lock; stop the service
 first. Needs `jq` and `socat`.
 
+### tetherd (iPhone texts and notifications on Linux)
+
+[Tether](https://github.com/zackb/tether) reads and replies to the iPhone's SMS/iMessage
+over Bluetooth MAP, pulls contacts over PBAP, and mirrors notifications over ANCS — no Mac
+involved. `systemd/.config/systemd/user/tetherd.service` runs its daemon from login:
+
+```
+$ stow -t ~ systemd
+$ systemctl --user daemon-reload
+$ systemctl --user enable --now tetherd.service
+$ tether --bt-connection                   # every line should read yes
+```
+
+Logs go to `~/.local/state/tether/tetherd.log`, not the journal.
+
+**System setup, once per machine (not in this repo):**
+
+- **BlueZ ≥ 5.86** for notification mirroring; messages and contacts work on older
+  versions. Ubuntu 26.04 ships 5.85, so phoenix runs Ubuntu 26.10's `bluez 5.87-4`
+  rebuilt locally as `5.87-4~26.04.1`. That version sorts above every 26.04 update and
+  below 26.10's own, so a release upgrade replaces it. Fetch the source from Launchpad,
+  `apt install` the Build-Depends from its `.dsc`, then build with a system-only PATH.
+  Homebrew's `pkg-config` cannot see `/usr/lib` and fails configure on `libudev`:
+
+  ```
+  $ env -i HOME=$HOME PATH=/usr/sbin:/usr/bin:/sbin:/bin dpkg-buildpackage -us -uc -b
+  $ sudo apt install ./bluez_*.deb ./bluez-obexd_*.deb ./libbluetooth3_*.deb ./bluez-cups_*.deb
+  ```
+
+- **Then `tether --bt-setup`**, which prints whatever is still missing. Do this before
+  pairing, because a bond made without the experimental API has no LE half. That means
+  the `--experimental` drop-in for `bluetooth.service`, and
+  `sudo systemctl enable --now tether-btclass@hci0`.
+- **Pair with `tether --bt-pair <addr>`**, never `bluetoothctl pair`, which makes a
+  Classic-only bond that can never carry notifications. Keep the iPhone on Settings →
+  Bluetooth so it is discoverable. Then, under (i) for this computer, turn on Show
+  Message Notifications, Sync Contacts and Share System Notifications.
+
+**Quirks the unit works around (tetherd 0.2.17):**
+
+- **SIGTERM never stops it.** The handler only sets a flag that nothing wakes the main
+  thread to check, so every stop ends in SIGKILL after `TimeoutStopSec=5`. Outside
+  systemd, `kill -9` is the only thing that works.
+- **Clients start their own daemon.** A `tether` call that finds no daemon forks one,
+  with no opt-out. A stray left behind while the unit was stopped holds `tetherd.lock`,
+  so the unit's `ExecStartPre` kills whatever holds it. If a CLI call ever hangs, look
+  for an orphaned `btmgmt`: it inherits the daemon's socket and keeps it open after the
+  daemon is gone. `fuser -v $XDG_RUNTIME_DIR/tether/tetherd.lock` shows who holds the
+  lock.
+- **Never run `tether` under `timeout`.** GNU `timeout` signals the whole process group,
+  and a daemon forked from that call gets the SIGTERM too.
+
 ### git-sign-tpm (commit signing without 1Password)
 
 An alternative signer for a Linux box with a TPM: commits are signed with a
