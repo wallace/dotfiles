@@ -228,6 +228,7 @@ export VOICE_PIPELINE_PYTHON="$HOME/.venvs/voice-pipeline/bin/python"
 # Restore-all (undo the lean defaults): copy back the newest backups -
 #   ~/.copilot/mcp-config.json.bak.*  and  ~/.copilot/settings.json.bak.*
 alias copilot='copilot --disable-builtin-mcps'
+alias claude='claude --settings ~/.claude/automode.json'  # autoMode context lives in an untracked file (ignored in settings.local.json)
 alias weechat='PYTHONHOME=/usr weechat'  # system python plugin; brew python3 on PATH hijacks its sys.path
 # chat: go to the running WeeChat if any tmux pane has it; otherwise start it in
 # a new "chat" window (inside tmux) or a "chat" session (outside). tmux-run
