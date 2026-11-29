@@ -229,7 +229,22 @@ export VOICE_PIPELINE_PYTHON="$HOME/.venvs/voice-pipeline/bin/python"
 #   ~/.copilot/mcp-config.json.bak.*  and  ~/.copilot/settings.json.bak.*
 alias copilot='copilot --disable-builtin-mcps'
 alias weechat='PYTHONHOME=/usr weechat'  # system python plugin; brew python3 on PATH hijacks its sys.path
-alias chat='tmux new -As chat "PYTHONHOME=/usr weechat"'  # WeeChat in its own tmux session; tmux-run commands skip zsh aliases
+# chat: go to the running WeeChat if any tmux pane has it; otherwise start it in
+# a new "chat" window (inside tmux) or a "chat" session (outside). tmux-run
+# commands skip zsh aliases, so PYTHONHOME is spelled out here.
+chat() {
+  local cmd='PYTHONHOME=/usr weechat' target
+  target=$(tmux list-panes -a -F '#{pane_current_command} #{session_name}:#{window_index}.#{pane_index}' 2>/dev/null |
+    awk '$1 == "weechat" {print $2; exit}')
+  if [[ -n $target ]]; then
+    if [[ -n $TMUX ]]; then tmux switch-client -t "$target"; else tmux attach -t "$target"; fi
+    tmux select-window -t "$target"; tmux select-pane -t "$target"
+  elif [[ -n $TMUX ]]; then
+    tmux new-window -n chat "$cmd"
+  else
+    tmux new -As chat "$cmd"
+  fi
+}
 
 # 1Password's SSH agent, for tools that don't read ~/.ssh/config (which does
 # set IdentityAgent). The socket is in a different place on each OS and this
