@@ -229,6 +229,7 @@ export VOICE_PIPELINE_PYTHON="$HOME/.venvs/voice-pipeline/bin/python"
 #   ~/.copilot/mcp-config.json.bak.*  and  ~/.copilot/settings.json.bak.*
 alias copilot='copilot --disable-builtin-mcps'
 alias weechat='PYTHONHOME=/usr weechat'  # system python plugin; brew python3 on PATH hijacks its sys.path
+alias chat='tmux new -As chat "PYTHONHOME=/usr weechat"'  # WeeChat in its own tmux session; tmux-run commands skip zsh aliases
 
 # 1Password's SSH agent, for tools that don't read ~/.ssh/config (which does
 # set IdentityAgent). The socket is in a different place on each OS and this
