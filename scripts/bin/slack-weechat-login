@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Pull Slack session tokens from Firefox and register them in a running
+# WeeChat (wee-slack) through its FIFO, so tokens never hit the terminal.
+# Needs: python3-snappy, wee-slack's extract_token_from_browser.py, and
+# WeeChat running with the fifo plugin. Re-run after logging in to Slack
+# again in the browser (e.g. when wee-slack reports invalid_auth).
+set -euo pipefail
+
+extractor="${SLACK_EXTRACTOR:-$HOME/.local/share/weechat/tools/extract_token_from_browser.py}"
+browser="${1:-firefox}"
+
+fifo=$(ls "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"/weechat/weechat_fifo_* 2>/dev/null | head -1 || true)
+[[ -p "$fifo" ]] || { echo "WeeChat FIFO not found; is weechat running?" >&2; exit 1; }
+
+out=$(/usr/bin/python3 -I "$extractor" "$browser")
+mapfile -t cmds < <(grep '^/slack register xox' <<<"$out" || true)
+[[ ${#cmds[@]} -gt 0 ]] || { echo "No Slack tokens found in $browser (logged in at app.slack.com?)" >&2; exit 1; }
+
+grep -B1 '^/slack register' <<<"$out" | grep -v '^/slack\|^--' | sed 's/:$//; s/^/registering: /'
+for c in "${cmds[@]}"; do printf '*%s\n' "$c" >"$fifo"; done
+echo "Sent ${#cmds[@]} workspace(s) to WeeChat; check its core buffer."
