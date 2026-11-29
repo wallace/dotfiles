@@ -228,6 +228,7 @@ export VOICE_PIPELINE_PYTHON="$HOME/.venvs/voice-pipeline/bin/python"
 # Restore-all (undo the lean defaults): copy back the newest backups -
 #   ~/.copilot/mcp-config.json.bak.*  and  ~/.copilot/settings.json.bak.*
 alias copilot='copilot --disable-builtin-mcps'
+alias weechat='PYTHONHOME=/usr weechat'  # system python plugin; brew python3 on PATH hijacks its sys.path
 
 # 1Password's SSH agent, for tools that don't read ~/.ssh/config (which does
 # set IdentityAgent). The socket is in a different place on each OS and this
