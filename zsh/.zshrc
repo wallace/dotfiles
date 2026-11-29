@@ -232,7 +232,8 @@ alias weechat='PYTHONHOME=/usr weechat'  # system python plugin; brew python3 on
 # chat: go to the running WeeChat if any tmux pane has it; otherwise start it in
 # a new "chat" window (inside tmux) or a "chat" session (outside). tmux-run
 # commands skip zsh aliases, so PYTHONHOME is spelled out here.
-chat() {
+unalias chat 2>/dev/null  # drop the old alias in shells that still have it
+function chat {
   local cmd='PYTHONHOME=/usr weechat' target
   target=$(tmux list-panes -a -F '#{pane_current_command} #{session_name}:#{window_index}.#{pane_index}' 2>/dev/null |
     awk '$1 == "weechat" {print $2; exit}')
