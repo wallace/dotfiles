@@ -35,4 +35,12 @@ except GLib.Error as e:
 finally:
     call(session, "org.freedesktop.Secret.Session", "Close", None, "()")
 
-print("Unlocked." if not locked() else "Still locked (wrong password?)")
+if locked():
+    sys.exit("Still locked (wrong password?)")
+print("Unlocked.")
+
+# tetherd tends to hang when it starts before the keyring is unlocked; restart it now that it can read its store key.
+import subprocess
+if subprocess.run(["systemctl", "--user", "--quiet", "is-enabled", "tetherd"]).returncode == 0:
+    r = subprocess.run(["systemctl", "--user", "restart", "tetherd"])
+    print("Restarted tetherd." if r.returncode == 0 else "Could not restart tetherd.")
