@@ -71,4 +71,38 @@ domain="gui/$(id -u)"
 launchctl bootout "$domain/$LABEL" 2>/dev/null || true
 launchctl bootstrap "$domain" "$PLIST"
 
+# ---------------------------------------------------------------------------
+# Keyboard: disable Spotlight hotkeys
+# ---------------------------------------------------------------------------
+#
+# Frees Cmd-Space (and Cmd-Opt-Space) for other launchers. These live in
+# com.apple.symbolichotkeys:
+#   64  Show Spotlight search          Cmd-Space      (32, 49, 1048576)
+#   65  Show Finder search window      Cmd-Opt-Space  (32, 49, 1572864)
+# Parameters are (ASCII char, virtual key code, modifier mask). The binding is
+# kept so re-enabling in System Settings restores the usual shortcut.
+
+say "Disabling Spotlight hotkeys"
+
+disable_hotkey() {
+  local id="$1" mods="$2"
+  defaults write com.apple.symbolichotkeys AppleSymbolicHotKeys -dict-add "$id" "
+    <dict>
+      <key>enabled</key><false/>
+      <key>value</key>
+      <dict>
+        <key>parameters</key>
+        <array><integer>32</integer><integer>49</integer><integer>$mods</integer></array>
+        <key>type</key><string>standard</string>
+      </dict>
+    </dict>"
+}
+
+disable_hotkey 64 1048576
+disable_hotkey 65 1572864
+
+# Apply without logging out (private tool; skip quietly if Apple removes it).
+ACTIVATE=/System/Library/PrivateFrameworks/SystemAdministration.framework/Resources/activateSettings
+[ -x "$ACTIVATE" ] && "$ACTIVATE" -u || true
+
 say "Done"
