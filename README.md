@@ -10,21 +10,21 @@ See <http://brandon.invergo.net/news/2012-05-26-using-gnu-stow-to-manage-your-do
 #### macOS
 
 ```
-$ # Install Homebrew if not already installed
-$ /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
-$ brew bundle # installs all things listed in Brewfile
-$ ./macos/defaults.sh # system settings for a new account (Caps Lock -> Control)
+# Install Homebrew if not already installed
+/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+brew bundle # installs all things listed in Brewfile
+./macos/defaults.sh # system settings for a new account (Caps Lock -> Control)
 ```
 
 #### WSL2 Ubuntu / Linux
 
 ```
-$ # Install Homebrew (Linuxbrew)
-$ /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
-$ # Add brew to PATH (add to ~/.profile or ~/.bashrc for persistence)
-$ eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
-$ brew bundle # installs all things listed in Brewfile
-$ # Note: reattach-to-user-namespace and ical-buddy are macOS-only and will be skipped
+# Install Homebrew (Linuxbrew)
+/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+# Add brew to PATH (add to ~/.profile or ~/.bashrc for persistence)
+eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+brew bundle # installs all things listed in Brewfile
+# Note: reattach-to-user-namespace and ical-buddy are macOS-only and will be skipped
 ```
 
 ##### Full Linux walkthrough (fresh box, nothing but the stock image)
@@ -64,8 +64,8 @@ hitting it:
 Everything else depends on this, and apt is the only thing guaranteed present:
 
 ```
-$ sudo apt update
-$ sudo apt install -y curl git stow zsh
+sudo apt update
+sudo apt install -y curl git stow zsh
 ```
 
 `git` and `curl` unblock both the clone and Homebrew; `stow` places the
@@ -75,7 +75,7 @@ too and will simply no-op on it here.
 ###### 2. Clone
 
 ```
-$ git clone https://github.com/wallace/dotfiles.git ~/dotfiles
+git clone https://github.com/wallace/dotfiles.git ~/dotfiles
 ```
 
 ###### 3. Provision the desktop (installs `gh`)
@@ -84,15 +84,15 @@ Run this before the shell setup — it is what gives you `gh`, Claude Code, and
 the rest, all from GPG-signed vendor repos:
 
 ```
-$ cd ~/dotfiles && ./ubuntu/provision.sh
+cd ~/dotfiles && ./ubuntu/provision.sh
 ```
 
 It prompts for WhatsApp and Ubuntu Pro, so it needs a terminal it can read
 from. For an unattended box, or one where you have not cloned yet:
 
 ```
-$ ./ubuntu/provision-minimal.sh                       # non-interactive
-$ wget -qO- https://raw.githubusercontent.com/wallace/dotfiles/main/ubuntu/provision-minimal.sh | bash
+./ubuntu/provision-minimal.sh                       # non-interactive
+wget -qO- https://raw.githubusercontent.com/wallace/dotfiles/main/ubuntu/provision-minimal.sh | bash
 ```
 
 Note `wget -qO-`, not `curl`, in that last form — it is the case where curl
@@ -105,9 +105,9 @@ below for what they install and why.
 Legal only now that step 1 supplied git and curl:
 
 ```
-$ /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
-$ eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"   # needed now; .zshrc handles it later
-$ cd ~/dotfiles && brew bundle
+/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"   # needed now; .zshrc handles it later
+cd ~/dotfiles && brew bundle
 ```
 
 Every formula in the Brewfile ships a prebuilt Linux bottle (x86_64 and
@@ -122,7 +122,7 @@ stow. `brew bundle` in step 4 installed pure and `.zshrc` picks it up from
 brew's `site-functions`; oh-my-zsh needs its own installer:
 
 ```
-$ CHSH=no RUNZSH=no KEEP_ZSHRC=yes sh -c "$(curl -fsSL https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/tools/install.sh)" "" --unattended --keep-zshrc
+CHSH=no RUNZSH=no KEEP_ZSHRC=yes sh -c "$(curl -fsSL https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/tools/install.sh)" "" --unattended --keep-zshrc
 ```
 
 `CHSH`/`RUNZSH` are set as env vars, not just `--unattended`: the flag only
@@ -134,8 +134,8 @@ change your shell if it gets dropped. Step 8 changes the shell instead.
 `stow` refuses to clobber a real file, so clear the one oh-my-zsh just wrote:
 
 ```
-$ mv ~/.zshrc ~/.zshrc.bak 2>/dev/null; rm -f ~/.zshrc
-$ cd ~/dotfiles && stow -t ~ zsh bash git ssh vim nvim tmux readline ctags \
+mv ~/.zshrc ~/.zshrc.bak 2>/dev/null; rm -f ~/.zshrc
+cd ~/dotfiles && stow -t ~ zsh bash git ssh vim nvim tmux readline ctags \
     base16-shell scripts claude copilot-cli atuin irb rspec rubygems \
     ruby_debugger rbenv obsidian kitty lein
 ```
@@ -143,7 +143,7 @@ $ cd ~/dotfiles && stow -t ~ zsh bash git ssh vim nvim tmux readline ctags \
 If a stow step aborts on a conflict, dry-run it to see what is in the way:
 
 ```
-$ stow -n -v -t ~ zsh
+stow -n -v -t ~ zsh
 ```
 
 Back up whatever it names, remove it, and re-run.
@@ -151,7 +151,7 @@ Back up whatever it names, remove it, and re-run.
 `stow git` deliberately does **not** create `~/.gitconfig`, so write it by hand:
 
 ```
-$ printf '[include]\n\tpath = ~/dotfiles/git/.gitconfig\n' > ~/.gitconfig
+printf '[include]\n\tpath = ~/dotfiles/git/.gitconfig\n' > ~/.gitconfig
 ```
 
 Skip this and none of the git configuration applies — the per-OS
@@ -170,7 +170,7 @@ duplicate credential block that shadowed the per-OS one. A real, untracked
 ###### 7. vim
 
 ```
-$ mkdir -p ~/.vim-tmp && vim +PlugUpdate +qa
+mkdir -p ~/.vim-tmp && vim +PlugUpdate +qa
 ```
 
 `.vimrc` bootstraps vim-plug itself; `~/.vim-tmp` prevents backup-write errors.
@@ -178,7 +178,7 @@ $ mkdir -p ~/.vim-tmp && vim +PlugUpdate +qa
 ###### 8. Login shell
 
 ```
-$ chsh -s "$(command -v zsh)"
+chsh -s "$(command -v zsh)"
 ```
 
 Log out and back in for this to take effect.
@@ -186,8 +186,8 @@ Log out and back in for this to take effect.
 ###### 9. Sign in, and the one non-obvious gotcha
 
 ```
-$ gh auth login
-$ dropbox start -i     # fetches the proprietary daemon, then sign in
+gh auth login
+dropbox start -i     # fetches the proprietary daemon, then sign in
 ```
 
 Answering yes to `gh auth login`'s "Authenticate Git with your GitHub
@@ -223,8 +223,8 @@ If you also want to reach this box from elsewhere, two opt-in scripts do that,
 and the order between them matters:
 
 ```
-$ ./ubuntu/tailscale.sh                                   # install, then: sudo tailscale up
-$ SSH_ALLOW_FROM=100.64.0.0/10 ./ubuntu/harden-ssh.sh     # sshd reachable over the tailnet only
+./ubuntu/tailscale.sh                                   # install, then: sudo tailscale up
+SSH_ALLOW_FROM=100.64.0.0/10 ./ubuntu/harden-ssh.sh     # sshd reachable over the tailnet only
 ```
 
 `SSH_ALLOW_FROM` is space-separated, so to reach the box over the tailnet from
@@ -232,7 +232,7 @@ anywhere *and* over the LAN when you are home — a useful fallback for when
 Tailscale is logged out or expired:
 
 ```
-$ SSH_ALLOW_FROM="100.64.0.0/10 192.168.50.0/24" ./ubuntu/harden-ssh.sh
+SSH_ALLOW_FROM="100.64.0.0/10 192.168.50.0/24" ./ubuntu/harden-ssh.sh
 ```
 
 Tailscale first, and `sudo tailscale up` before the second command. Tailscale
@@ -258,8 +258,8 @@ Extension Manager to install it with — Ubuntu ships no graphical extension
 manager of its own. Set `SKIP_EMOJI=1` to opt out.
 
 ```
-$ ./ubuntu/provision.sh              # interactive
-$ ./ubuntu/provision-minimal.sh      # non-interactive, curl|bash-safe
+./ubuntu/provision.sh              # interactive
+./ubuntu/provision-minimal.sh      # non-interactive, curl|bash-safe
 ```
 
 Both scripts also remap **Caps Lock to Control** via XKB's `ctrl:nocaps`, writing
@@ -298,12 +298,12 @@ Remote access is two separate, opt-in scripts — a firewall shouldn't switch on
 and a box shouldn't join a VPN, as a side effect of installing desktop apps:
 
 ```
-$ ./ubuntu/harden-ssh.sh                                  # sshd + ufw + fail2ban, keys only
-$ SSH_ALLOW_FROM=192.168.1.0/24 ./ubuntu/harden-ssh.sh    # reachable from the LAN only
-$ SSH_PASSWORD_AUTH=yes ./ubuntu/harden-ssh.sh            # also accept passwords
-$ SSH_ALLOW_FROM="100.64.0.0/10 192.168.1.0/24" ./ubuntu/harden-ssh.sh   # tailnet or LAN
-$ ./ubuntu/tailscale.sh                                   # Tailscale from its signed apt repo
-$ RDP_ALLOW_FROM=100.64.0.0/10 ./ubuntu/remote-desktop.sh # GNOME RDP, tailnet only
+./ubuntu/harden-ssh.sh                                  # sshd + ufw + fail2ban, keys only
+SSH_ALLOW_FROM=192.168.1.0/24 ./ubuntu/harden-ssh.sh    # reachable from the LAN only
+SSH_PASSWORD_AUTH=yes ./ubuntu/harden-ssh.sh            # also accept passwords
+SSH_ALLOW_FROM="100.64.0.0/10 192.168.1.0/24" ./ubuntu/harden-ssh.sh   # tailnet or LAN
+./ubuntu/tailscale.sh                                   # Tailscale from its signed apt repo
+RDP_ALLOW_FROM=100.64.0.0/10 ./ubuntu/remote-desktop.sh # GNOME RDP, tailnet only
 ```
 
 `tailscale.sh` pins Tailscale's signing key by fingerprint like every other
@@ -417,7 +417,7 @@ stow lein
 tracked config, or none of the git settings apply:
 
 ```
-$ printf '[include]\n\tpath = ~/dotfiles/git/.gitconfig\n' > ~/.gitconfig
+printf '[include]\n\tpath = ~/dotfiles/git/.gitconfig\n' > ~/.gitconfig
 ```
 
 It is a real file rather than a symlink on purpose, so that `git config
@@ -451,7 +451,7 @@ Two rules govern edits to it, both the opposite of what you'd assume:
 Verify a change without connecting anywhere:
 
 ```
-$ ssh -G github.com | grep -iE 'identityagent|hashknownhosts'
+ssh -G github.com | grep -iE 'identityagent|hashknownhosts'
 ```
 
 ### macOS-only packages
@@ -467,10 +467,10 @@ skip them on Linux:
 | `voice-pipeline` | MacWhisper, `osascript`, and Keychain lookups |
 
 ```
-$ stow hammerspoon
-$ stow launchagents
-$ stow chime
-$ stow voice-pipeline
+stow hammerspoon
+stow launchagents
+stow chime
+stow voice-pipeline
 ```
 
 The mail packages (`mutt`, `msmtp`, `notmuch`, `isync`) used to live in this
@@ -483,12 +483,12 @@ section above.
 #### Afterwards
 
 ```
-$ # install latest node version and set to global in nodenv
-$ curl -fLo ~/.vim/autoload/plug.vim --create-dirs \
+# install latest node version and set to global in nodenv
+curl -fLo ~/.vim/autoload/plug.vim --create-dirs \
     https://raw.githubusercontent.com/junegunn/vim-plug/master/plug.vim
-$ # run PlugInstall from within vim
-$ mkdir ~/.vim-tmp # add vim backup directory to prevent errors like https://stackoverflow.com/questions/8428210/cannot-create-backup-fileadd-to-overwrite
-$ mkdir ~/.gitshots # add for git picture capture on git actions
+# run PlugInstall from within vim
+mkdir ~/.vim-tmp # add vim backup directory to prevent errors like https://stackoverflow.com/questions/8428210/cannot-create-backup-fileadd-to-overwrite
+mkdir ~/.gitshots # add for git picture capture on git actions
 ```
 
 ## Tools
@@ -523,10 +523,10 @@ preprocessor (parse segments → group speaker turns → de-noise → map `Speak
 code → `~/.local/share/voice-pipeline/`. Extra setup:
 
 ```
-$ pip install -r ~/.local/share/voice-pipeline/requirements.txt --break-system-packages
-$ ollama pull qwen3:14b        # M-series/64GB: qwen3:32b also fine
-$ # in zsh/.zshrc (or a private include), point at the vault roster dir:
-$ export TRANSCRIPT_ROSTER_DIR="$HOME/Documents/<vault>/03-Projects/transcript-pipeline"
+pip install -r ~/.local/share/voice-pipeline/requirements.txt --break-system-packages
+ollama pull qwen3:14b        # M-series/64GB: qwen3:32b also fine
+# in zsh/.zshrc (or a private include), point at the vault roster dir:
+export TRANSCRIPT_ROSTER_DIR="$HOME/Documents/<vault>/03-Projects/transcript-pipeline"
 ```
 
 Run: `voice-transcript /path/to/Inbox/<file>.md` (`--no-llm` for the deterministic
@@ -574,9 +574,9 @@ does not depend on a separately installed Homebrew Bash.
   was missed.
 
 ```
-$ claude-tmux-name          # this session only; needs CLAUDE_PID, i.e. a hook
-$ claude-tmux-name --all    # sweep every live claude session
-$ claude-tmux-name --clear  # drop the window override (SCOPE=window only)
+claude-tmux-name          # this session only; needs CLAUDE_PID, i.e. a hook
+claude-tmux-name --all    # sweep every live claude session
+claude-tmux-name --clear  # drop the window override (SCOPE=window only)
 ```
 
 Env knobs: `CLAUDE_TMUX_NAME_SCOPE=window|session` (default `window`),
@@ -596,10 +596,10 @@ Send and read Signal messages from the terminal, built on
 the phone as a secondary device with `signal-cli link`).
 
 ```
-$ sig-send alice "running late"            # -a FILE attaches; text can also come on stdin
-$ sig-recv alice 2d                        # scrollback: 30m, 6h, 2d, 1w or all (default 1d)
-$ sig-recv alice -f                        # scrollback, then print new messages as they arrive
-$ sig-recv 2d                              # every configured contact; your lines read Me→ALICE
+sig-send alice "running late"            # -a FILE attaches; text can also come on stdin
+sig-recv alice 2d                        # scrollback: 30m, 6h, 2d, 1w or all (default 1d)
+sig-recv alice -f                        # scrollback, then print new messages as they arrive
+sig-recv 2d                              # every configured contact; your lines read Me→ALICE
 ```
 
 `stow scripts` links `bin/sig-send`, `bin/sig-recv` and the shared `bin/sig-common.sh` →
@@ -644,8 +644,8 @@ WantedBy=default.target
 ```
 
 ```
-$ systemctl --user enable --now signal-cli.service
-$ journalctl --user -u signal-cli          # if messages stop arriving
+systemctl --user enable --now signal-cli.service
+journalctl --user -u signal-cli          # if messages stop arriving
 ```
 
 While it runs, any other `signal-cli` command fails on the account lock; stop the service
@@ -658,10 +658,10 @@ over Bluetooth MAP, pulls contacts over PBAP, and mirrors notifications over ANC
 involved. `systemd/.config/systemd/user/tetherd.service` runs its daemon from login:
 
 ```
-$ stow -t ~ systemd
-$ systemctl --user daemon-reload
-$ systemctl --user enable --now tetherd.service
-$ tether --bt-connection                   # every line should read yes
+stow -t ~ systemd
+systemctl --user daemon-reload
+systemctl --user enable --now tetherd.service
+tether --bt-connection                   # every line should read yes
 ```
 
 Logs go to `~/.local/state/tether/tetherd.log`, not the journal.
@@ -676,8 +676,8 @@ Logs go to `~/.local/state/tether/tetherd.log`, not the journal.
   Homebrew's `pkg-config` cannot see `/usr/lib` and fails configure on `libudev`:
 
   ```
-  $ env -i HOME=$HOME PATH=/usr/sbin:/usr/bin:/sbin:/bin dpkg-buildpackage -us -uc -b
-  $ sudo apt install ./bluez_*.deb ./bluez-obexd_*.deb ./libbluetooth3_*.deb ./bluez-cups_*.deb
+  env -i HOME=$HOME PATH=/usr/sbin:/usr/bin:/sbin:/bin dpkg-buildpackage -us -uc -b
+  sudo apt install ./bluez_*.deb ./bluez-obexd_*.deb ./libbluetooth3_*.deb ./bluez-cups_*.deb
   ```
 
 - **Then `tether --bt-setup`**, which prints whatever is still missing. Do this before
@@ -736,18 +736,18 @@ Anything running as you inside that terminal during the window can sign — run
 once per machine:
 
 ```
-$ sudo apt install ssh-tpm-agent keyutils     # keyutils: see below
-$ mkdir -m 700 ~/.local/share/git-signing
-$ ssh-tpm-keygen -f ~/.local/share/git-signing/id_ecdsa_tpm -C "git signing ($(hostname), TPM)"   # set a PIN
-$ cat >> ~/.dotoverrides/gitconfig <<EOF
+sudo apt install ssh-tpm-agent keyutils     # keyutils: see below
+mkdir -m 700 ~/.local/share/git-signing
+ssh-tpm-keygen -f ~/.local/share/git-signing/id_ecdsa_tpm -C "git signing ($(hostname), TPM)"   # set a PIN
+cat >> ~/.dotoverrides/gitconfig <<EOF
 [user]
 	signingkey = $HOME/.local/share/git-signing/id_ecdsa_tpm.pub
 [gpg "ssh"]
 	program = $HOME/bin/git-sign-tpm
 EOF
-$ echo "$(git config user.email) $(cut -d' ' -f1,2 ~/.local/share/git-signing/id_ecdsa_tpm.pub)" >> ~/.ssh/allowed_signers
-$ gh auth refresh -h github.com -s admin:ssh_signing_key
-$ gh ssh-key add --type signing -t "$(hostname) TPM" ~/.local/share/git-signing/id_ecdsa_tpm.pub
+echo "$(git config user.email) $(cut -d' ' -f1,2 ~/.local/share/git-signing/id_ecdsa_tpm.pub)" >> ~/.ssh/allowed_signers
+gh auth refresh -h github.com -s admin:ssh_signing_key
+gh ssh-key add --type signing -t "$(hostname) TPM" ~/.local/share/git-signing/id_ecdsa_tpm.pub
 ```
 
 `~/.dotoverrides/gitconfig` is machine-local and included last, so it overrides the
@@ -790,7 +790,7 @@ Setup, once per machine:
    single entry, so the secret never lands on disk:
 
    ```
-   $ secret-tool store --label='Gmail (mbsync)' \
+   secret-tool store --label='Gmail (mbsync)' \
        account jonathan.wallace@gmail.com server imap.gmail.com
    ```
 
@@ -798,15 +798,15 @@ Setup, once per machine:
    it but not the directory itself:
 
    ```
-   $ cd ~/dotfiles && stow -t ~ mutt msmtp notmuch isync scripts
-   $ mkdir -p ~/.mail/jonathanwallace-gmail.com
+   cd ~/dotfiles && stow -t ~ mutt msmtp notmuch isync scripts
+   mkdir -p ~/.mail/jonathanwallace-gmail.com
    ```
 
 4. **Verify auth before syncing anything.** This lists folders without
    transferring mail:
 
    ```
-   $ mbsync -l gmail-inbox
+   mbsync -l gmail-inbox
    ```
 
 5. **First sync — inbox first.** The `gmail-archive` channel maps to
@@ -814,8 +814,8 @@ Setup, once per machine:
    long:
 
    ```
-   $ mailsync gmail-inbox
-   $ mailsync                 # the whole `gmail` group, when you're ready
+   mailsync gmail-inbox
+   mailsync                 # the whole `gmail` group, when you're ready
    ```
 
    **Expect the archive sync to be interrupted.** Gmail caps IMAP downloads at
@@ -848,10 +848,10 @@ instance name:
 | `mailsync@gmail.timer` | hourly | Full sweep reconciles ~42k UIDs in All Mail; seconds once warm, minutes on a cold index |
 
 ```
-$ stow -t ~ systemd
-$ systemctl --user daemon-reload
-$ systemctl --user enable --now mailsync@gmail-inbox.timer mailsync@gmail.timer
-$ systemctl --user list-timers 'mailsync*'
+stow -t ~ systemd
+systemctl --user daemon-reload
+systemctl --user enable --now mailsync@gmail-inbox.timer mailsync@gmail.timer
+systemctl --user list-timers 'mailsync*'
 ```
 
 Two things the units have to handle that are easy to miss:
@@ -889,9 +889,9 @@ walks each label and category, resolves the matches to Message-IDs, and applies
 them to notmuch as `gmail/`-prefixed tags:
 
 ```
-$ mail-labels --dry-run       # report counts, change nothing
-$ mail-labels                 # every label, category, and is:important
-$ mail-labels --skip-important
+mail-labels --dry-run       # report counts, change nothing
+mail-labels                 # every label, category, and is:important
+mail-labels --skip-important
 ```
 
 As notmuch tags these are live queries rather than the inert `X-Gmail-Labels`
@@ -978,8 +978,8 @@ set of headers and that is not one, hence the `[index]` section in
 `.notmuch-config`. Two traps:
 
 ```
-$ notmuch config set index.header.LIST_UNSUB List-Unsubscribe
-$ notmuch reindex '*'          # required; ~1 minute for 42k messages
+notmuch config set index.header.LIST_UNSUB List-Unsubscribe
+notmuch reindex '*'          # required; ~1 minute for 42k messages
 ```
 
 The reindex has to be re-run after any change to the setting, or the prefix
@@ -1055,17 +1055,17 @@ Each repository needs its own password in the keyring. **Keep both in
 repository unrecoverable regardless of what the keyring holds:
 
 ```
-$ secret-tool store --label='restic (mail backup)' service restic repo mail
-$ secret-tool store --label='restic (bulk backup)' service restic repo bulk
-$ secret-tool store --label='restic (offsite backup)' service restic repo offsite
+secret-tool store --label='restic (mail backup)' service restic repo mail
+secret-tool store --label='restic (bulk backup)' service restic repo bulk
+secret-tool store --label='restic (offsite backup)' service restic repo offsite
 ```
 
 B2 additionally needs its application key, stored as two more entries:
 
 ```
-$ secret-tool store --label='B2 restic (keyID)' \
+secret-tool store --label='B2 restic (keyID)' \
       service b2 repo offsite field account
-$ secret-tool store --label='B2 restic (applicationKey)' \
+secret-tool store --label='B2 restic (applicationKey)' \
       service b2 repo offsite field key
 ```
 
@@ -1078,18 +1078,18 @@ mounted at `/mnt/t9` from `/etc/fstab` with `nofail` so an absent drive does not
 block boot. Create the repositories once:
 
 ```
-$ RESTIC_REPOSITORY=/mnt/bulk/mail-restic \
+RESTIC_REPOSITORY=/mnt/bulk/mail-restic \
   RESTIC_PASSWORD_COMMAND='secret-tool lookup service restic repo mail' restic init
-$ RESTIC_REPOSITORY=/mnt/t9/bulk-restic \
+RESTIC_REPOSITORY=/mnt/t9/bulk-restic \
   RESTIC_PASSWORD_COMMAND='secret-tool lookup service restic repo bulk' restic init
 ```
 
 Then enable the timers:
 
 ```
-$ stow -t ~ systemd scripts
-$ systemctl --user daemon-reload
-$ systemctl --user enable --now mail-backup.timer bulk-backup.timer offsite-backup.timer
+stow -t ~ systemd scripts
+systemctl --user daemon-reload
+systemctl --user enable --now mail-backup.timer bulk-backup.timer offsite-backup.timer
 ```
 
 | Timer | Runs | Covers |
@@ -1147,7 +1147,7 @@ albums the others lacked, 307 files in each direction between the most recent
 two. Downloading Takeout again would not reproduce it. Merge, do not replace:
 
 ```
-$ unzip -q -n takeout-*.zip -d /mnt/bulk/photos
+unzip -q -n takeout-*.zip -d /mnt/bulk/photos
 ```
 
 `-n` never overwrites, so the existing copy wins on collision and the archive
@@ -1186,9 +1186,9 @@ world uploads. This cannot be fixed afterwards — a mismatched repository has t
 be recreated. Init it from an existing repository:
 
 ```
-$ export B2_ACCOUNT_ID=$(secret-tool lookup service b2 repo offsite field account)
-$ export B2_ACCOUNT_KEY=$(secret-tool lookup service b2 repo offsite field key)
-$ RESTIC_REPOSITORY=b2:jrw-restic-offsite:restic \
+export B2_ACCOUNT_ID=$(secret-tool lookup service b2 repo offsite field account)
+export B2_ACCOUNT_KEY=$(secret-tool lookup service b2 repo offsite field key)
+RESTIC_REPOSITORY=b2:jrw-restic-offsite:restic \
   RESTIC_PASSWORD_COMMAND='secret-tool lookup service restic repo offsite' \
   RESTIC_FROM_REPOSITORY=/mnt/t9/bulk-restic \
   RESTIC_FROM_PASSWORD_COMMAND='secret-tool lookup service restic repo bulk' \
@@ -1234,8 +1234,8 @@ Verify a Takeout download before trusting it — this is cheap and catches the
 silent truncation that is the whole reason to check:
 
 ```
-$ unzip -tqq takeout-*.zip      # zip: CRC-checks every entry, silent on success
-$ gzip -t /mnt/bulk/takeout/*.tgz
+unzip -tqq takeout-*.zip      # zip: CRC-checks every entry, silent on success
+gzip -t /mnt/bulk/takeout/*.tgz
 ```
 
 #### A caution learned the hard way
@@ -1294,7 +1294,7 @@ To override the default git email, set the `CODESPACE_GIT_EMAIL` environment var
 To create a new Codespace from the CLI:
 
 ```
-$ scripts/bin/new-codespace.sh <branch>
+scripts/bin/new-codespace.sh <branch>
 ```
 
 ## TODOs
