@@ -13,6 +13,7 @@ See <http://brandon.invergo.net/news/2012-05-26-using-gnu-stow-to-manage-your-do
 $ # Install Homebrew if not already installed
 $ /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
 $ brew bundle # installs all things listed in Brewfile
+$ ./macos/defaults.sh # system settings for a new account (Caps Lock -> Control)
 ```
 
 #### WSL2 Ubuntu / Linux
