@@ -377,10 +377,10 @@ New-Item -ItemType HardLink -Path "$env:USERPROFILE\Documents\PowerShell\Microso
 Already covered by the [full Linux walkthrough](#full-linux-walkthrough-fresh-box-nothing-but-the-stock-image) — skip this if you followed it.
 
 ```
-$ # set up oh-my-zsh
-$ sh -c "$(curl -fsSL https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/tools/install.sh)"
-$ # remove default zshrc from oh-my-zsh
-$ rm ~/.zshrc
+# set up oh-my-zsh
+sh -c "$(curl -fsSL https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/tools/install.sh)"
+# remove default zshrc from oh-my-zsh
+rm ~/.zshrc
 ```
 
 ### Steps
@@ -388,28 +388,28 @@ $ rm ~/.zshrc
 #### Cross-platform packages (macOS and Linux)
 
 ```
-$ stow zsh
-$ stow bash
-$ stow git   # note: does not create ~/.gitconfig
-$ stow ssh
-$ stow vim
-$ stow nvim
-$ stow tmux
-$ stow readline
-$ stow ctags
-$ stow base16-shell
-$ stow scripts
-$ stow claude
-$ stow copilot-cli
-$ stow atuin
-$ stow irb
-$ stow rspec
-$ stow rubygems
-$ stow ruby_debugger
-$ stow rbenv
-$ stow obsidian
-$ stow kitty
-$ stow lein
+stow zsh
+stow bash
+stow git   # note: does not create ~/.gitconfig
+stow ssh
+stow vim
+stow nvim
+stow tmux
+stow readline
+stow ctags
+stow base16-shell
+stow scripts
+stow claude
+stow copilot-cli
+stow atuin
+stow irb
+stow rspec
+stow rubygems
+stow ruby_debugger
+stow rbenv
+stow obsidian
+stow kitty
+stow lein
 ```
 
 `stow git` does not create `~/.gitconfig` — write the shim that loads the
