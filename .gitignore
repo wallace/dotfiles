@@ -186,3 +186,9 @@ claude/.claude/*
 # demand, and the UUID path means nothing on another machine. Hand-written
 # skills under claude/.claude/skills/ stay tracked.
 claude/.claude/skills/synced/
+
+# Obsidian's CLI shim. Enabling the CLI in Obsidian's settings copies
+# /opt/Obsidian/obsidian-cli to ~/.local/bin/obsidian, and ~/.local/bin is
+# stowed from here, so it lands in the repo. It is the app's binary, replaced
+# on update; not ours to track.
+copilot-cli/.local/bin/obsidian
