@@ -242,6 +242,17 @@ firewall immediately and will refuse to do so over a remote session whose
 client IP falls outside the block, which is the failure mode it is protecting
 you from.
 
+If this box also runs the Proton VPN app with its kill switch on, Tailscale
+goes offline: the kill switch's dummy default route swallows tailscaled's own
+(fwmark `0x80000`) traffic. A NetworkManager dispatcher script routes just that
+marked traffic out the real uplink on whatever network you're on, leaving the
+kill switch in force for everything else:
+
+```
+$ sudo install -m 755 ubuntu/networkmanager/90-tailscale-killswitch-bypass /etc/NetworkManager/dispatcher.d/
+$ sudo /etc/NetworkManager/dispatcher.d/90-tailscale-killswitch-bypass - up   # apply now
+```
+
 Skip Tailscale and `./ubuntu/harden-ssh.sh` alone is still fine — see
 [Ubuntu desktop provisioning](#ubuntu-desktop-provisioning) for the variants.
 Neither script runs as part of provisioning, and neither has been run on a box

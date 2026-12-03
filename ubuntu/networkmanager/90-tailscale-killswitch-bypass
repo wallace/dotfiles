@@ -1,0 +1,54 @@
+#!/bin/sh
+# NetworkManager dispatcher: let tailscaled's own traffic bypass the Proton VPN
+# kill switch on any network (home Wi-Fi, iPhone hotspot/USB/Bluetooth, etc.).
+#
+# Tailscale marks its own packets with fwmark 0x80000 and routes them via the
+# main table. Proton's kill switch puts a dummy default route (pvpnksintrf0,
+# metric 98) in main, which blackholes them. This keeps a separate table that
+# holds the current *real* uplink's default route, and a rule (ahead of
+# Tailscale's 5210) sending marked packets there. Only processes with
+# CAP_NET_ADMIN can set that mark, so normal traffic stays behind the kill switch.
+#
+# Install: /etc/NetworkManager/dispatcher.d/90-tailscale-killswitch-bypass (root, 0755)
+# Manual run: sudo /etc/NetworkManager/dispatcher.d/90-tailscale-killswitch-bypass - up
+
+TABLE=7700
+PRIO=5200
+MARK=0x80000/0xff0000
+# Interfaces that are not a real uplink.
+SKIP='^(pvpnksintrf|ipv6leakintrf|proton|tailscale|wg|tun|docker|br-|veth|lo$)'
+
+case "$2" in
+    up|down|pre-down|dhcp4-change|dhcp6-change|connectivity-change|reapply) ;;
+    *) exit 0 ;;
+esac
+
+sync_family() {
+    fam=$1
+    ip "$fam" rule show pref "$PRIO" | grep -q . ||
+        ip "$fam" rule add pref "$PRIO" fwmark "$MARK" lookup "$TABLE"
+
+    # Lowest-metric default route whose device is a real uplink.
+    best=$(ip "$fam" route show default | while read -r line; do
+        dev=$(echo "$line" | sed -n 's/.* dev \([^ ]*\).*/\1/p')
+        echo "$dev" | grep -qE "$SKIP" && continue
+        metric=$(echo "$line" | sed -n 's/.* metric \([0-9]*\).*/\1/p')
+        echo "${metric:-0} $line"
+    done | sort -n | head -n 1 | cut -d' ' -f2-)
+
+    if [ -z "$best" ]; then
+        ip "$fam" route flush table "$TABLE" 2>/dev/null
+        return
+    fi
+    dev=$(echo "$best" | sed -n 's/.* dev \([^ ]*\).*/\1/p')
+    via=$(echo "$best" | sed -n 's/.* via \([^ ]*\).*/\1/p')
+    if [ -n "$via" ]; then
+        ip "$fam" route replace default via "$via" dev "$dev" table "$TABLE"
+    else
+        ip "$fam" route replace default dev "$dev" table "$TABLE"
+    fi
+}
+
+sync_family -4
+sync_family -6
+exit 0
