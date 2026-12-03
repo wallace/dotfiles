@@ -1,0 +1,11 @@
+# Restart tetherd when its MAP (messages) session is wedged behind an orphaned
+# obexd session -- the failure that follows most boots with tether 0.3.7. See
+# the docstring in scripts/bin/tether-watchdog for the mechanism. It acts only
+# on that log signature, so a healthy daemon is never touched.
+[Unit]
+Description=Restart tetherd if its iPhone MAP session is stuck "busy"
+After=tetherd.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I %h/bin/tether-watchdog
