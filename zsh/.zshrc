@@ -230,6 +230,7 @@ export VOICE_PIPELINE_PYTHON="$HOME/.venvs/voice-pipeline/bin/python"
 alias copilot='copilot --disable-builtin-mcps'
 alias claude='claude --settings ~/.claude/automode.json'  # autoMode context lives in an untracked file (ignored in settings.local.json)
 alias weechat='PYTHONHOME=/usr weechat'  # system python plugin; brew python3 on PATH hijacks its sys.path
+[ -x /usr/bin/gsettings ] && alias gsettings='/usr/bin/gsettings'  # brew glib's gsettings has no dconf backend; writes a keyfile GNOME never reads
 # chat: go to the running WeeChat if any tmux pane has it; otherwise start it in
 # a new "chat" window (inside tmux) or a "chat" session (outside). tmux-run
 # commands skip zsh aliases, so PYTHONHOME is spelled out here.
