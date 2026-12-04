@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Linux replacement for MacWhisper's watch folder: transcribe new audio in
+# $UNTRANSCRIBED_DIR with WhisperX, writing <stem>.md beside each file.
+# See ~/.local/share/voice-pipeline/whisper_inbox.py for details.
+set -euo pipefail
+CONF="$HOME/.config/voice-pipeline/env"
+if [[ -f "$CONF" ]]; then set -a; source "$CONF"; set +a; fi
+PYTHON="${VOICE_PIPELINE_PYTHON:-python3}"
+CODE_DIR="${VOICE_PIPELINE_DIR:-$HOME/.local/share/voice-pipeline}"
+exec "$PYTHON" "$CODE_DIR/whisper_inbox.py" "$@"

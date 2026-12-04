@@ -516,6 +516,49 @@ the backlog is cleared) `nothing new to export`.
 
 ---
 
+## 12. Linux (phoenix) — WhisperX replaces MacWhisper
+
+The work Mac is gone; phoenix (RTX 4070 Super, 12 GB) now runs everything. The
+Inbox format and everything downstream are unchanged — only the front end differs:
+
+| Mac | phoenix |
+|---|---|
+| MacWhisper watch folder | `whisper-inbox` (WhisperX large-v3 + pyannote diarization, CUDA) writes `<stem>.md` beside the audio in `untranscribed/` |
+| launchd `...teams-bridge.plist` | systemd user `voice-pipeline.timer` (every 15 min) -> `voice-pipeline-run` = `whisper-inbox` then `voice-inbox` |
+| Ollama cask app, `qwen3:32b` | system Ollama service (`/usr/local/bin/ollama`), `qwen3:14b` via `~/.config/voice-pipeline/config.yaml` (`VOICE_PIPELINE_CONFIG`) |
+| `afplay` | `paplay` / `ffplay` (auto-detected by `transcript-speakers`) |
+| `teams-bridge` | n/a (reads MacWhisper's DB) |
+
+Install:
+
+```bash
+brew install ffmpeg uv
+uv venv --python 3.12 ~/.venvs/voice-pipeline
+VIRTUAL_ENV=~/.venvs/voice-pipeline uv pip install pyyaml whisperx
+curl -fsSL https://ollama.com/install.sh | sh && ollama pull qwen3:14b
+cd ~/dotfiles && stow voice-pipeline systemd
+# ~/.config/voice-pipeline/env additionally sets UNTRANSCRIBED_DIR,
+# VOICE_PIPELINE_AUDIO_ARCHIVE, VOICE_PIPELINE_CONFIG, WHISPER_MODEL, WHISPER_LANGUAGE.
+```
+
+Speaker labels need a Hugging Face token (read access) with the terms of
+`pyannote/speaker-diarization-community-1` (WhisperX's default diarization
+model) accepted, saved (mode 600) at
+`~/.config/voice-pipeline/hf_token`. Without it transcripts are unlabelled and
+pass 1 infers speakers from text alone.
+
+```bash
+whisper-inbox --dry-run          # what would be transcribed
+systemctl --user enable --now voice-pipeline.timer
+journalctl --user -u voice-pipeline -f
+```
+
+GPU note: whisper-inbox unloads Ollama models before transcribing so the two
+never share the 12 GB. `qwen3:14b` at 12k context runs ~80% on GPU (the desktop
+uses the rest); a 24 GB card would allow the Mac's `qwen3:32b` again.
+
+---
+
 ## Troubleshooting
 
 | Symptom | Cause / fix |

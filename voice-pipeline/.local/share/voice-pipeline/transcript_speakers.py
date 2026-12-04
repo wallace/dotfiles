@@ -18,7 +18,7 @@ Summary) in Transcripts/Reviewed/ or Inbox/, then:
 Interactive mode shows each speaker's first utterances plus the Summary's
 "Unlabelled-speaker guesses" as defaults. Enter accepts the default, a name
 assigns it, "-" skips the speaker, and "p" plays that speaker's utterance
-from the archived audio (ffmpeg + afplay; repeat to cycle utterances).
+from the archived audio (ffmpeg + afplay/paplay/ffplay; repeat to cycle utterances).
 """
 import argparse
 import re
@@ -95,9 +95,15 @@ def find_audio(audio_dir, stem):
     return None
 
 
+# First available player wins: afplay (macOS), paplay (PipeWire/Pulse), ffplay.
+PLAYERS = [("afplay", []), ("paplay", []),
+           ("ffplay", ["-nodisp", "-autoexit", "-loglevel", "quiet"])]
+
+
 def play_snippet(audio: Path, start: int, duration: int = 10):
-    if not (shutil.which("ffmpeg") and shutil.which("afplay")):
-        print("  (ffmpeg + afplay required for playback)")
+    player = next(([c] + args for c, args in PLAYERS if shutil.which(c)), None)
+    if not (shutil.which("ffmpeg") and player):
+        print("  (ffmpeg + afplay/paplay/ffplay required for playback)")
         return
     with tempfile.NamedTemporaryFile(suffix=".wav") as tmp:
         extract = subprocess.run(
@@ -107,7 +113,7 @@ def play_snippet(audio: Path, start: int, duration: int = 10):
         if extract.returncode != 0:
             print(f"  (couldn't extract audio: {extract.stderr.strip()[:120]})")
             return
-        proc = subprocess.Popen(["afplay", tmp.name])
+        proc = subprocess.Popen(player + [tmp.name])
         print("  (Enter stops playback)")
         try:
             while proc.poll() is None:

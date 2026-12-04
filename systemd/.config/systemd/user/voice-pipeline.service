@@ -1,0 +1,11 @@
+[Unit]
+Description=Voice pipeline: transcribe new audio (WhisperX) and summarize it (Ollama)
+After=ollama.service
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/bin:%h/.local/bin:/home/linuxbrew/.linuxbrew/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=%h/bin/voice-pipeline-run
+# Background job: keep the desktop responsive while the GPU/CPU are busy.
+Nice=10
+IOSchedulingClass=idle
