@@ -100,7 +100,8 @@ if [[ -n "${UNTRANSCRIBED_DIR:-}" && -d "$UNTRANSCRIBED_DIR" ]]; then
   fi
 
   # Delivery watchdog: audio >30 min old with no transcript beside it, in the
-  # Inbox, or in the archive means MacWhisper isn't transcribing - warn loudly
+  # Inbox, or in the archive means the transcriber (whisper-inbox; MacWhisper on
+  # the old Mac) isn't keeping up - warn loudly
   # (the old REST delivery once failed silently for three weeks).
   stale=0
   while IFS= read -r -d '' a; do
@@ -115,7 +116,7 @@ if [[ -n "${UNTRANSCRIBED_DIR:-}" && -d "$UNTRANSCRIBED_DIR" ]]; then
              \( -iname "*.mp3" -o -iname "*.m4a" -o -iname "*.wav" \) \
              -mmin +30 -print0 2>/dev/null)
   if (( stale > 0 )); then
-    echo "WARN: $stale file(s) may be stuck - check MacWhisper (running? watch folder? export format enabled?)"
+    echo "WARN: $stale file(s) may be stuck - check the transcriber (phoenix: journalctl --user -u voice-pipeline; whisper-inbox --dry-run)"
     echo
   fi
 fi
