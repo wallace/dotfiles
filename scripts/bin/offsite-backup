@@ -35,6 +35,29 @@
 
 set -euo pipefail
 
+# Bypass the VPN for the upload. /usr/local/lib/b2bypass/restic is a setgid
+# copy of restic (group b2bypass); the 92-b2-vpn-bypass NetworkManager
+# dispatcher routes that group's traffic out the real uplink. restic already
+# encrypts everything it sends, and the VPN path is several times slower.
+# Only used when it is the same version as the restic on PATH, so a brew
+# upgrade never leaves uploads running on a stale binary -- it falls back to
+# the normal restic (through the VPN) and says so. Refresh the copy with:
+#   sudo install -o root -g b2bypass -m 2755 "$(command -v restic)" /usr/local/lib/b2bypass/restic
+bypass=/usr/local/lib/b2bypass/restic
+restic=restic
+if [ -x "$bypass" ]; then
+    if [ "$("$bypass" version | cut -d' ' -f2)" = "$(restic version | cut -d' ' -f2)" ]; then
+        restic=$bypass
+    else
+        echo "offsite-backup: $bypass is a different restic version; uploading via the VPN. Refresh it." >&2
+    fi
+fi
+
+# One copy at a time. A long catch-up run can still be going when the weekly
+# timer fires; a second copy would upload the same packs in parallel.
+exec 9>"${XDG_RUNTIME_DIR:-/tmp}/offsite-backup.lock"
+flock -n 9 || { echo "offsite-backup: another run is in progress" >&2; exit 69; }
+
 repo="${OFFSITE_REPO:-b2:jrw-restic-offsite:restic}"
 
 B2_ACCOUNT_ID=$(secret-tool lookup service b2 repo offsite field account) || {
@@ -48,7 +71,7 @@ export RESTIC_PASSWORD_COMMAND="secret-tool lookup service restic repo offsite"
 
 # Bail before uploading anything if the network or credentials are not there,
 # so a failure reads as "could not reach B2" rather than a half-finished copy.
-if ! restic cat config >/dev/null 2>&1; then
+if ! "$restic" cat config >/dev/null 2>&1; then
     echo "offsite-backup: cannot open $repo -- network down, or credentials rejected" >&2
     exit 69
 fi
@@ -66,7 +89,7 @@ for pair in "bulk:/mnt/t9/bulk-restic" "mail:/mnt/bulk/mail-restic"; do
     echo "== copying $name"
     RESTIC_FROM_REPOSITORY="$path" \
     RESTIC_FROM_PASSWORD_COMMAND="secret-tool lookup service restic repo $name" \
-        restic copy || rc=$?
+        "$restic" copy || rc=$?
 done
 
 # No forget/prune here on purpose. Retention is decided by mail-backup and
@@ -78,6 +101,6 @@ done
 # repository from B2 every run. Egress is free up to 3x stored, but this would
 # blow past that quickly for no benefit restic's own checksums do not already
 # provide on restore.
-restic check
+"$restic" check
 
 exit "$rc"

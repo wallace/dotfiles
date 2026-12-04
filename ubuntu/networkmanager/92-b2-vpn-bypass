@@ -1,0 +1,54 @@
+#!/bin/sh
+# NetworkManager dispatcher: let offsite backup uploads bypass the Proton VPN.
+#
+# offsite-backup pushes hundreds of GB to Backblaze B2. Through the VPN that
+# crawls, and nothing in it needs hiding from the ISP: restic encrypts every
+# pack before upload. So mark packets from processes whose effective group is
+# b2bypass with Tailscale's bypass mark 0x80000; 90-tailscale-killswitch-bypass
+# already routes that mark (rule 5200 -> table 7700) out the real uplink, past
+# the kill switch. offsite-backup runs /usr/local/lib/b2bypass/restic, a
+# setgid-b2bypass copy of restic, so only its traffic (and the secret-tool it
+# spawns for passwords) carries that group. Ubuntu 26.04 dropped sg(1), and
+# nothing else switches group without root.
+#
+# The postrouting chain masquerades the marked packets, since their source
+# address was chosen for the VPN route before the mark re-routed them.
+#
+# Not marked: tailnet, loopback and LAN/link-local (the local restic repos are
+# on disk anyway; this keeps anything local on its normal path).
+#
+# Setup:   sudo groupadd --system b2bypass
+#          sudo install -d /usr/local/lib/b2bypass
+#          sudo install -o root -g b2bypass -m 2755 "$(command -v restic)" /usr/local/lib/b2bypass/restic
+# Install: sudo install -m 755 92-b2-vpn-bypass /etc/NetworkManager/dispatcher.d/
+# Run now: sudo /etc/NetworkManager/dispatcher.d/92-b2-vpn-bypass - up
+# Check:   sudo nft list table inet b2_vpn_bypass
+# Remove:  sudo nft delete table inet b2_vpn_bypass; rm the file and
+#          /usr/local/lib/b2bypass; sudo groupdel b2bypass
+
+case "$2" in
+    up|connectivity-change|reapply) ;;
+    *) exit 0 ;;
+esac
+
+getent group b2bypass >/dev/null 2>&1 || exit 0
+
+# Recreate the table each time so the rules are always exactly these.
+nft -f - <<'EOF'
+table inet b2_vpn_bypass
+delete table inet b2_vpn_bypass
+table inet b2_vpn_bypass {
+    chain output {
+        type route hook output priority mangle; policy accept;
+        meta skgid != "b2bypass" return
+        ip daddr { 100.64.0.0/10, 127.0.0.0/8, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16 } return
+        ip6 daddr { fd7a:115c:a1e0::/48, ::1, fe80::/10, fc00::/7 } return
+        meta mark set meta mark & 0xff00ffff | 0x00080000
+    }
+    chain postrouting {
+        type nat hook postrouting priority srcnat; policy accept;
+        meta skgid "b2bypass" meta mark & 0x00ff0000 == 0x00080000 oifname != { "tailscale0", "lo" } masquerade
+    }
+}
+EOF
+exit 0
