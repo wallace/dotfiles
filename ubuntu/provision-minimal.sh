@@ -29,6 +29,7 @@
 #   SKIP_KEYBOARD=1  leave Caps Lock alone (it is remapped to Control)
 #   SKIP_EMOJI=1     leave the ibus emoji picker and its hotkeys alone
 #   SKIP_WAYPIPE=1   skip waypipe (Wayland app forwarding over SSH)
+#   SKIP_SCREENSHOT=1 leave the Shift+Super+4 screenshot shortcut alone
 
 set -euo pipefail
 
@@ -64,6 +65,14 @@ else
   warn() { printf '%swarn%s %s\n' "$C_YELLOW" "$C_RESET" "$*" >&2; }
   die()  { printf '%sfail%s %s\n' "$C_RED" "$C_RESET" "$*" >&2; exit 1; }
   have() { command -v "$1" >/dev/null 2>&1; }
+
+  # Always use the distro gsettings. Homebrew's glib ships its own gsettings,
+  # which comes first on PATH but has no dconf module: it silently falls back to
+  # ~/.config/glib-2.0/settings/keyfile, reports every write as a success, and
+  # reads those writes back, yet GNOME never sees any of it.
+  if [ -x /usr/bin/gsettings ]; then
+    gsettings() { /usr/bin/gsettings "$@"; }
+  fi
   # One EXIT trap for the run, with a list of hooks under it: bash keeps a
   # single handler per signal, so per-function `trap ... EXIT` calls used to
   # silently replace each other.
@@ -369,6 +378,68 @@ else
     ok "GNOME xkb-options set to [$list]"
     return 0
   }
+  # Screenshot shortcut; see lib/common.sh for why it is on show-screenshot-ui.
+  setup_screenshot_hotkey() {
+    local chord="<Shift><Super>4"
+    local schema="org.gnome.shell.keybindings" key="show-screenshot-ui"
+    local dock="org.gnome.shell.extensions.dash-to-dock" dock_key="app-shift-hotkey-4"
+    local cur list opts=()
+
+    [ "${SKIP_SCREENSHOT:-0}" = "1" ] && {
+      warn "leaving the screenshot shortcut alone (SKIP_SCREENSHOT=1)"
+      SCREENSHOT_CHOICE="skipped"; return 0; }
+    step "Screenshot: Shift+Super+4 for area capture"
+
+    have gsettings || {
+      warn "gsettings not found — skipping."; SCREENSHOT_CHOICE="skipped (no gsettings)"; return 0; }
+    [ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ] || {
+      warn "no session D-Bus — re-run from a desktop session."
+      SCREENSHOT_CHOICE="skipped (no session D-Bus)"; return 0; }
+    gsettings writable "$schema" "$key" >/dev/null 2>&1 || {
+      warn "$schema unavailable — not a GNOME Shell session?"
+      SCREENSHOT_CHOICE="skipped (no GNOME Shell schema)"; return 0; }
+
+    # Free the chord from Ubuntu Dock, if the dock is installed.
+    if gsettings writable "$dock" "$dock_key" >/dev/null 2>&1; then
+      cur="$(gsettings get "$dock" "$dock_key" 2>/dev/null)" || cur=""
+      case "$cur" in
+        "['$chord']")
+          if gsettings set "$dock" "$dock_key" "[]"; then
+            ok "freed $chord from Ubuntu Dock"
+            # The dock grabs its hotkeys when it is enabled and does not drop
+            # them on a settings change, so the chord keeps opening dock app 4
+            # until the extension is restarted.
+            if have gnome-extensions && gnome-extensions list --enabled 2>/dev/null | grep -qx "ubuntu-dock@ubuntu.com"; then
+              gnome-extensions disable ubuntu-dock@ubuntu.com && gnome-extensions enable ubuntu-dock@ubuntu.com \
+                && ok "restarted Ubuntu Dock so it releases $chord" \
+                || warn "could not restart Ubuntu Dock — log out and back in to release $chord"
+            fi
+          else
+            warn "could not clear $dock $dock_key"
+          fi ;;
+        *"'$chord'"*)
+          warn "Ubuntu Dock has a custom $dock_key containing $chord — leaving it; the chord may not reach the screenshot UI." ;;
+      esac
+    fi
+
+    cur="$(gsettings get "$schema" "$key" 2>/dev/null)" || cur=""
+    case "$cur" in
+      *"'$chord'"*)
+        ok "screenshot UI already on $chord"
+        SCREENSHOT_CHOICE="Shift+Super+4 (already set)"; return 0 ;;
+    esac
+    mapfile -t opts < <(printf '%s' "$cur" | grep -o "'[^']*'")
+    opts+=("'$chord'")
+    list="$(IFS=,; printf '%s' "${opts[*]}")"
+    if gsettings set "$schema" "$key" "[$list]"; then
+      ok "screenshot UI bound to [$list]"
+      SCREENSHOT_CHOICE="Shift+Super+4"
+    else
+      warn "could not set $schema $key"
+      SCREENSHOT_CHOICE="failed"
+    fi
+    return 0
+  }
   # --- end inlined library -------------------------------------------------
 fi
 
@@ -381,6 +452,7 @@ EMOJI_EXT_CHOICE=""  # Emoji Copy extension presence, reported in the summary
 EMOJI_MGR_CHOICE=""  # Extension Manager package state, reported in the summary
 EMOJI_KEY_CHOICE=""  # Emoji Copy shortcut, reported in the summary
 WAYPIPE_CHOICE=""    # waypipe presence, reported in the summary
+SCREENSHOT_CHOICE="" # Shift+Super+4 screenshot shortcut, reported in the summary
 
 # ---------------------------------------------------------------------------
 # Installers. Each is idempotent and safe to re-run.
@@ -975,6 +1047,7 @@ ${C_GREEN}───────────────────────�
   emoji hotkey     ${EMOJI_HOTKEY_CHOICE:-not configured}
   emoji shortcut   ${EMOJI_KEY_CHOICE:-not configured}
   emoji picker     ${EMOJI_EXT_CHOICE:-not checked}
+  screenshot       ${SCREENSHOT_CHOICE:-not configured}
   ext manager      ${EMOJI_MGR_CHOICE:-not checked}
   waypipe          ${WAYPIPE_CHOICE:-not configured}
   telegram         $(have telegram-desktop && echo 'installed' || echo "browser — $TELEGRAM_URL")
@@ -1017,6 +1090,7 @@ main() {
   install_waypipe
   setup_keyboard
   setup_emoji_input
+  setup_screenshot_hotkey
   install_telegram
   install_signal
   install_1password

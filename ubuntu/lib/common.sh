@@ -64,6 +64,14 @@ die()  { printf '%sfail%s %s\n' "$C_RED" "$C_RESET" "$*" >&2; exit 1; }
 
 have() { command -v "$1" >/dev/null 2>&1; }
 
+# Always use the distro gsettings. Homebrew's glib ships its own gsettings,
+# which comes first on PATH but has no dconf module: it silently falls back to
+# ~/.config/glib-2.0/settings/keyfile, reports every write as a success, and
+# reads those writes back, yet GNOME never sees any of it.
+if [ -x /usr/bin/gsettings ]; then
+  gsettings() { /usr/bin/gsettings "$@"; }
+fi
+
 # --- Cleanup ---------------------------------------------------------------
 #
 # One EXIT trap for the whole run, with a list of things to run under it.
@@ -658,5 +666,82 @@ ensure_gnome_xkb_option() {
     return 1
   }
   ok "GNOME xkb-options set to [$list]"
+  return 0
+}
+
+# --- Screenshot shortcut ---------------------------------------------------
+#
+# Shift+Super+4 opens GNOME's screenshot UI, which starts in area-select mode —
+# the macOS chord, for Apple keyboards that have no Print Screen key. It is
+# added next to Print rather than replacing it.
+#
+# GNOME has no non-interactive "area" binding: `screenshot` (Shift+Print) takes
+# the whole screen at once, and area selection only exists inside the UI. So
+# the chord goes on show-screenshot-ui.
+#
+# Ubuntu Dock already owns Shift+Super+4 ("new window of dock app 4"), and a
+# chord bound twice goes to the dock, not the screenshot. Only the dock's stock
+# value is ours to clear; a custom one is left alone with a warning.
+#
+# Always returns 0: a box without GNOME should not abort the run under set -e.
+setup_screenshot_hotkey() {
+  local chord="<Shift><Super>4"
+  local schema="org.gnome.shell.keybindings" key="show-screenshot-ui"
+  local dock="org.gnome.shell.extensions.dash-to-dock" dock_key="app-shift-hotkey-4"
+  local cur list opts=()
+
+  [ "${SKIP_SCREENSHOT:-0}" = "1" ] && {
+    warn "leaving the screenshot shortcut alone (SKIP_SCREENSHOT=1)"
+    SCREENSHOT_CHOICE="skipped"; return 0; }
+  step "Screenshot: Shift+Super+4 for area capture"
+
+  have gsettings || {
+    warn "gsettings not found — skipping."; SCREENSHOT_CHOICE="skipped (no gsettings)"; return 0; }
+  [ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ] || {
+    warn "no session D-Bus — re-run from a desktop session."
+    SCREENSHOT_CHOICE="skipped (no session D-Bus)"; return 0; }
+  gsettings writable "$schema" "$key" >/dev/null 2>&1 || {
+    warn "$schema unavailable — not a GNOME Shell session?"
+    SCREENSHOT_CHOICE="skipped (no GNOME Shell schema)"; return 0; }
+
+  # Free the chord from Ubuntu Dock, if the dock is installed.
+  if gsettings writable "$dock" "$dock_key" >/dev/null 2>&1; then
+    cur="$(gsettings get "$dock" "$dock_key" 2>/dev/null)" || cur=""
+    case "$cur" in
+      "['$chord']")
+        if gsettings set "$dock" "$dock_key" "[]"; then
+          ok "freed $chord from Ubuntu Dock"
+          # The dock grabs its hotkeys when it is enabled and does not drop
+          # them on a settings change, so the chord keeps opening dock app 4
+          # until the extension is restarted.
+          if have gnome-extensions && gnome-extensions list --enabled 2>/dev/null | grep -qx "ubuntu-dock@ubuntu.com"; then
+            gnome-extensions disable ubuntu-dock@ubuntu.com && gnome-extensions enable ubuntu-dock@ubuntu.com \
+              && ok "restarted Ubuntu Dock so it releases $chord" \
+              || warn "could not restart Ubuntu Dock — log out and back in to release $chord"
+          fi
+        else
+          warn "could not clear $dock $dock_key"
+        fi ;;
+      *"'$chord'"*)
+        warn "Ubuntu Dock has a custom $dock_key containing $chord — leaving it; the chord may not reach the screenshot UI." ;;
+    esac
+  fi
+
+  cur="$(gsettings get "$schema" "$key" 2>/dev/null)" || cur=""
+  case "$cur" in
+    *"'$chord'"*)
+      ok "screenshot UI already on $chord"
+      SCREENSHOT_CHOICE="Shift+Super+4 (already set)"; return 0 ;;
+  esac
+  mapfile -t opts < <(printf '%s' "$cur" | grep -o "'[^']*'")
+  opts+=("'$chord'")
+  list="$(IFS=,; printf '%s' "${opts[*]}")"
+  if gsettings set "$schema" "$key" "[$list]"; then
+    ok "screenshot UI bound to [$list]"
+    SCREENSHOT_CHOICE="Shift+Super+4"
+  else
+    warn "could not set $schema $key"
+    SCREENSHOT_CHOICE="failed"
+  fi
   return 0
 }
