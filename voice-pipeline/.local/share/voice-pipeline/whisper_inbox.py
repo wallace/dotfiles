@@ -103,6 +103,30 @@ def pending(untranscribed, inbox):
             yield p
 
 
+def has_audio(audio: Path) -> bool:
+    """True if ffprobe finds a decodable stream with a duration. A file that
+    fails this (e.g. a 334-byte ID3 header from a broken recorder copy) will
+    never transcribe, so it is quarantined instead of retried every run."""
+    probe = subprocess.run(
+        ["ffprobe", "-v", "error", "-show_entries", "format=duration",
+         "-of", "csv=p=0", str(audio)], capture_output=True, text=True)
+    try:
+        return probe.returncode == 0 and float(probe.stdout.strip()) > 0
+    except ValueError:
+        return False
+
+
+def quarantine(audio: Path):
+    dest_dir = audio.parent.parent / "unreadable"
+    dest_dir.mkdir(exist_ok=True)
+    dest = dest_dir / audio.name
+    if dest.exists():
+        dest = dest_dir / f"{audio.stem}.{int(time.time())}{audio.suffix}"
+    size = audio.stat().st_size
+    audio.rename(dest)
+    log(f"UNREADABLE {audio.name} ({size} bytes, no decodable audio) -> {dest}")
+
+
 def transcribe(audio: Path, args, token) -> bool:
     with tempfile.TemporaryDirectory(prefix="whisperx-") as tmp:
         cmd = [args.whisperx, str(audio), "--model", args.model,
@@ -168,9 +192,16 @@ def main():
     if not token:
         log("WARN: no HF token - transcribing WITHOUT speaker labels "
             "(see ~/.config/voice-pipeline/hf_token)")
+    unreadable = [p for p in todo if not has_audio(p)]
+    for p in unreadable:
+        quarantine(p)
+    todo = [p for p in todo if p not in unreadable]
+    if not todo:
+        return 0
     free_gpu(args.ollama_url)
     failed = sum(not transcribe(p, args, token) for p in todo)
-    log(f"done: {len(todo) - failed} ok, {failed} failed.")
+    log(f"done: {len(todo) - failed} ok, {failed} failed"
+        + (f", {len(unreadable)} unreadable" if unreadable else "") + ".")
     return 1 if failed else 0
 
 
