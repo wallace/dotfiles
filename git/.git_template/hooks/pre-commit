@@ -1,2 +1,2 @@
 #!/bin/sh
-.git/hooks/rubocop
+"$(git rev-parse --git-common-dir)/hooks/rubocop"
