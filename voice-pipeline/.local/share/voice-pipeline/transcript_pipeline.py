@@ -255,7 +255,8 @@ def participants_from_turns(turns):
     seen = []
     for t in turns:
         n = t['name']
-        if n not in seen and n != 'Unlabeled' and not n.startswith('Speaker '):
+        # 'Background' (a TV, a video...) is a transcript label, not a participant.
+        if n not in seen and n not in ('Unlabeled', 'Background') and not n.startswith('Speaker '):
             seen.append(n)
     return seen
 

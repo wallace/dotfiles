@@ -25,6 +25,11 @@ confirmed, then applied to the raw transcript, the Clean note (paragraphs are
 split where the speaker changes) and the Summary's "Name:" lines; Summary prose
 that may describe a moved turn is listed for a manual look.
 
+Background: name a "speaker" Background (or bg) when it isn't a person in
+the conversation (a TV, a video, someone else's call). Its lines stay in the
+transcript under that label, but it is never added to participants or tags
+and never offered as a new person for people.yaml.
+
 Interactive mode shows each speaker's first utterances plus the Summary's
 "Unlabelled-speaker guesses" as defaults. Enter accepts the default, a name
 assigns it, "-" skips the speaker, and "p" plays that speaker's utterance
@@ -46,6 +51,19 @@ except ImportError:  # tolerate a bare python3; people.yaml is simple enough
 
 SUFFIXES = ["", " - Clean", " - Summary"]
 SUBDIRS = ["Reviewed", "Inbox", "."]
+
+
+BACKGROUND = "Background"
+BACKGROUND_ALIASES = {"background", "bg"}
+
+
+def canonical_reserved(name: str):
+    """'bg' / 'background' -> 'Background'; anything else -> None."""
+    return BACKGROUND if name.strip().lower() in BACKGROUND_ALIASES else None
+
+
+def is_person(name: str) -> bool:
+    return bool(name) and name != BACKGROUND and not name.startswith("Speaker ")
 
 
 def find_trio(root: Path, stem: str):
@@ -90,9 +108,10 @@ def _secs(ts: str) -> int:
 def raw_speakers(raw_text: str):
     """speaker number -> list of (start_seconds, utterance)."""
     samples = {}
-    for m in re.finditer(r"\*\*Speaker (\d+)\*\*\n\*([\d:]+)\*\n(.+)", raw_text):
-        samples.setdefault(int(m.group(1)), []).append(
-            (_secs(m.group(2)), m.group(3).strip()))
+    for t in raw_turns(raw_text):
+        m = re.fullmatch(r"Speaker (\d+)", t["name"])
+        if m:
+            samples.setdefault(int(m.group(1)), []).append((t["secs"], t["text"]))
     return samples
 
 
@@ -349,11 +368,16 @@ def pending_report(root: Path, audio_dir):
 # --------------------------------------------------------------------------- #
 # --fix / --swap: correct turns that diarization gave to the wrong person
 # --------------------------------------------------------------------------- #
+# Raw layouts: the current one ("**Name**" / "*ts*" / text, one per line) and
+# an older export ("**Name**: text" then "*ts*" on the next line).
 RAW_TURN_RE = re.compile(r"^\*\*(?P<name>[^*\n]+)\*\*\n\*(?P<ts>\d+(?::\d+)+)\*\n(?P<text>[^\n]*)",
                          re.M)
+RAW_TURN_OLD_RE = re.compile(r"^\*\*(?P<name>[^*\n]+)\*\*: (?P<text>[^\n]*)\n\*(?P<ts>\d+(?::\d+)+)\*",
+                             re.M)
 CLEAN_PARA_RE = re.compile(
     r"^\*\*(?P<label>[^*\n]+?):\*\* "
-    r"(?:(?P<link>\[(?P<ts>\d+(?::\d+)+)\]\((?P<href>[^)#]*)#t=\d+\)) )?(?P<text>.*)$", re.M)
+    r"(?:(?P<link>\[(?P<ts>\d+(?::\d+)+)\]\((?P<href>[^)#]*)#t=\d+\)|`(?P<code_ts>\d+(?::\d+)+)`) )?"
+    r"(?P<text>.*)$", re.M)
 UNKNOWN = "Unknown Speaker"
 
 
@@ -364,9 +388,10 @@ def fmt_secs(secs: int) -> str:
 
 
 def raw_turns(raw_text: str):
+    found = list(RAW_TURN_RE.finditer(raw_text)) or list(RAW_TURN_OLD_RE.finditer(raw_text))
     return [{"name": m.group("name").strip(), "ts": m.group("ts"), "secs": _secs(m.group("ts")),
              "text": m.group("text").strip(), "span": m.span("name")}
-            for m in RAW_TURN_RE.finditer(raw_text)]
+            for m in found]
 
 
 def parse_range(spec: str):
@@ -386,14 +411,14 @@ def plan_fixes(turns, fixes, swaps, aliases):
     """new name per turn index, after applying --fix and --swap in order."""
     new = [t["name"] for t in turns]
     named = list(dict.fromkeys(t["name"] for t in turns
-                               if t["name"] != UNKNOWN and not t["name"].startswith("Speaker ")))
+                               if t["name"] != UNKNOWN and is_person(t["name"])))
     ops = [("fix", f) for f in fixes] + [("swap", s_) for s_ in swaps]
     for kind, spec in ops:
         if kind == "fix":
             rng, eq, name = spec.partition("=")
             if not eq or not name.strip():
                 sys.exit(f"--fix needs RANGE=NAME, got {spec!r}")
-            name = aliases.get(name.strip().lower(), name.strip())
+            name = canonical_reserved(name) or aliases.get(name.strip().lower(), name.strip())
             lo, hi = parse_range(rng)
         else:
             if len(named) != 2:
@@ -448,8 +473,63 @@ def name_of(label):
     return re.sub(r"\s+(#\S+|\(inferred\))", "", label).strip()
 
 
+INLINE_MARKER_RE = re.compile(r"\*\*([^*\n:]+?)\*\*")
+
+
+def align_clean_inline(clean_text: str, turns):
+    """Older Clean layout: '**Unlabeled:** [ts](..) **Name** text **Name** text'.
+
+    Turns are matched in order across the whole transcript section; each
+    turn's speaker is the last inline **Name** marker seen before its text
+    (a chunk often ends with the marker for the turn that opens the next
+    chunk). Returns {turn_index: (start, end) of that marker's name} or None.
+    """
+    section = clean_text.find("\n## Transcript\n")
+    if section < 0:
+        return None
+    markers, ri, found_marker = {}, 0, False
+    last = None
+    for m in CLEAN_PARA_RE.finditer(clean_text, section):
+        base, text, pos = m.start("text"), m.group("text"), 0
+        while True:
+            while pos < len(text) and text[pos].isspace():
+                pos += 1
+            if pos >= len(text):
+                break
+            mk = INLINE_MARKER_RE.match(text, pos)
+            if mk:
+                last, found_marker = (base + mk.start(1), base + mk.end(1)), True
+                pos = mk.end()
+                continue
+            for k in range(ri, min(ri + 8, len(turns))):   # skip dropped noise turns
+                t = turns[k]["text"]
+                if t and text.startswith(t, pos):
+                    if last is not None:
+                        markers[k] = last
+                    last = None
+                    ri, pos = k + 1, pos + len(t)
+                    break
+            else:
+                return None
+    return markers if found_marker else None
+
+
+def fix_clean_inline(clean_text, turns, new):
+    markers = align_clean_inline(clean_text, turns)
+    if markers is None:
+        return None
+    changed = [i for i, t in enumerate(turns) if new[i] != t["name"]]
+    if any(i not in markers for i in changed):
+        return None                      # a moved turn has no marker to change
+    out = clean_text
+    for i in sorted(changed, key=lambda i: markers[i][0], reverse=True):
+        a, b = markers[i]
+        out = out[:a] + new[i] + out[b:]
+    return out
+
+
 def label_for(name, people):
-    tag = people.get(name)
+    tag = people.get(name) if is_person(name) else None
     return f"{name} #{tag}" if tag else name
 
 
@@ -463,7 +543,8 @@ def fix_clean(clean_text, turns, new, people):
     """
     aligned = align_clean(clean_text, turns)
     if aligned is None:
-        return None
+        # Not the per-turn paragraph layout: try the older inline-marker one.
+        return fix_clean_inline(clean_text, turns, new)
     if not aligned:
         return clean_text
     changed = {i for i, t in enumerate(turns) if new[i] != t["name"]}
@@ -476,7 +557,8 @@ def fix_clean(clean_text, turns, new, people):
         gap = clean_text[prev_end:m.start()]
         prev_end = m.end()
         if not any(k in changed for k, _, _ in pieces):
-            blocks.append({"label": m.group("label"), "link": (m.group("link") or "") + (" " if m.group("link") else ""),
+            blocks.append({"label": m.group("label"), "link": (f"{m.group('link')} " if m.group("link") else
+                                    f"`{m.group('code_ts')}` " if m.group("code_ts") else ""),
                            "text": m.group("text"), "touched": False, "line": m.group(0), "gap": gap})
             continue
         text, href = m.group("text"), m.group("href")
@@ -489,7 +571,8 @@ def fix_clean(clean_text, turns, new, people):
                 groups.append([key, k, a, b])
         for gi, (key, k, a, b) in enumerate(groups):
             t = turns[k]
-            link = f"[{t['ts']}]({href}#t={t['secs']}) " if href is not None else ""
+            link = (f"[{t['ts']}]({href}#t={t['secs']}) " if href is not None else
+                    f"`{t['ts']}` " if m.group("code_ts") else "")
             blocks.append({"label": m.group("label") if key is None else label_for(key, style),
                            "link": link, "text": text[a:b], "touched": True, "line": None,
                            "gap": gap if gi == 0 else "\n\n"})
@@ -543,7 +626,8 @@ def run_fixes(args, trio, people, aliases):
     raw_text = raw_path.read_text()
     turns = raw_turns(raw_text)
     if not turns:
-        sys.exit("no speaker turns found in the raw transcript")
+        sys.exit("this transcript has no speaker labels (a single-voice memo, or an "
+                 "older export without them), so there's nothing to relabel")
     new = plan_fixes(turns, args.fix or [], args.swap or [], aliases)
     changed = [i for i, t in enumerate(turns) if new[i] != t["name"]]
     if not changed:
@@ -560,7 +644,7 @@ def run_fixes(args, trio, people, aliases):
         a, b = turns[i]["span"]
         text = text[:a] + new[i] + text[b:]
     out[""] = text
-    new_names = list(dict.fromkeys(new[i] for i in changed if new[i] != UNKNOWN))
+    new_names = list(dict.fromkeys(new[i] for i in changed if new[i] != UNKNOWN and is_person(new[i])))
     review = []
     if " - Clean" in trio:
         clean = fix_clean(trio[" - Clean"].read_text(), turns, new, people)
@@ -657,6 +741,9 @@ def main():
 
     people, aliases = load_people(args.people)
     for n, name in mappings.items():
+        if (reserved := canonical_reserved(name)):
+            mappings[n] = reserved               # not a person: no people.yaml entry
+            continue
         canonical = aliases.get(name.lower())
         if canonical and canonical != name:
             print(f"'{name}' -> {canonical} (people.yaml)")
@@ -681,9 +768,9 @@ def main():
             total += count
         added = 0
         if sfx in (" - Clean", " - Summary"):
-            text, a1 = add_frontmatter_items(text, "participants", list(mappings.values()))
-            text, a2 = add_frontmatter_items(
-                text, "tags", [people.get(v) for v in mappings.values()])
+            persons = [v for v in mappings.values() if is_person(v)]
+            text, a1 = add_frontmatter_items(text, "participants", persons)
+            text, a2 = add_frontmatter_items(text, "tags", [people.get(v) for v in persons])
             added = a1 + a2
         if not args.dry_run:
             path.write_text(text)
