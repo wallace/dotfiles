@@ -162,6 +162,29 @@ def summary_guesses(summary_text: str, raw_text: str, samples):
     return {n: name for n, (name, _) in guesses.items()}
 
 
+def split_duplicate_guesses(guesses):
+    """(usable guesses, {name: [speaker numbers]} for names guessed more than once).
+
+    The Summary's guess table often ties several speakers to one name off weak
+    clues; offering that name as every speaker's default makes Enter-Enter
+    label the whole conversation as one person.
+    """
+    by_name = {}
+    for n, name in guesses.items():
+        by_name.setdefault(name, []).append(n)
+    dups = {name: sorted(ns) for name, ns in by_name.items() if len(ns) > 1}
+    return {n: g for n, g in guesses.items() if g not in dups}, dups
+
+
+def warn_duplicate_guesses(dups):
+    for name, ns in dups.items():
+        who = " and ".join(f"Speaker {n}" for n in ns)
+        print(f"(the Summary guesses {name} for {who}, so no default is offered "
+              f"for them: name them yourself)")
+    if dups:
+        print()
+
+
 def parse_cli_mappings(args, known_speakers):
     mappings = {}
     for a in args:
@@ -244,9 +267,17 @@ def update_speakers_yaml(path: Path, stem: str, mappings, dry_run):
     if m:
         text = block_re.sub(entry, text, count=1)
     elif re.search(r"^files:", text, re.M):
-        text = re.sub(r"^files:\n", f"files:\n{entry}", text, count=1, flags=re.M)
+        # "files:" may be written as an empty flow mapping ("files: {}"); a
+        # pattern that only matched a bare "files:\n" silently saved nothing.
+        text, n = re.subn(r"^files:[ \t]*(?:\{\s*\})?[ \t]*\n", f"files:\n{entry}",
+                          text, count=1, flags=re.M)
+        if not n:
+            sys.exit(f"{path}: can't add to its 'files:' key (not a block mapping); "
+                     f"add this entry by hand:\n{entry}")
     else:
         text += f"\nfiles:\n{entry}"
+    if entry not in text:
+        sys.exit(f"{path}: failed to record the mapping; add this entry by hand:\n{entry}")
     if not dry_run:
         path.write_text(text)
     return entry
@@ -258,14 +289,18 @@ def add_frontmatter_items(text: str, key: str, values):
     if not fm or not values:
         return text, 0
     body, added = fm.group(1), 0
-    key_m = re.search(rf"^{key}:\n((?:- .*\n)*)", body, re.M)
+    # Items may be indented ("  - x", as the pipeline writes them) or not;
+    # match either and reuse the list's own indent, or the YAML breaks.
+    key_m = re.search(rf"^{key}:[ \t]*\n((?:[ \t]*- .*\n)*)", body, re.M)
     if not key_m:
         return text, 0
-    present = set(re.findall(r"^- (.+)$", key_m.group(1), re.M))
-    new = [v for v in values if v and v not in present]
+    items = re.findall(r"^([ \t]*)- (.+)$", key_m.group(1), re.M)
+    indent = items[0][0] if items else "  "
+    present = {v.strip().strip("'\"") for _, v in items}
+    new = [v for v in dict.fromkeys(values) if v and v not in present]
     if new:
         insert_at = key_m.end(1)
-        body = body[:insert_at] + "".join(f"- {v}\n" for v in new) + body[insert_at:]
+        body = body[:insert_at] + "".join(f"{indent}- {v}\n" for v in new) + body[insert_at:]
         added = len(new)
     return text[:fm.end()].replace(fm.group(1), body) + text[fm.end():], added
 
@@ -284,8 +319,9 @@ def pending_report(root: Path, audio_dir):
             if not samples:
                 continue
             summary = d / f"{p.stem} - Summary.md"
-            guesses = (summary_guesses(summary.read_text(), text, samples)
-                       if summary.exists() else {})
+            guesses, _ = split_duplicate_guesses(
+                summary_guesses(summary.read_text(), text, samples)
+                if summary.exists() else {})
             audio = find_audio(audio_dir, p.stem)
             status = ("no audio" if not audio else
                       "audio ✗ corrupt" if audio_corrupted(audio) else "audio ✓")
@@ -324,11 +360,15 @@ def main():
     if not samples:
         sys.exit("no '**Speaker N**' labels found in the raw transcript")
     summary_text = trio[" - Summary"].read_text() if " - Summary" in trio else ""
-    guesses = summary_guesses(summary_text, raw_text, samples)
+    guesses, dups = split_duplicate_guesses(
+        summary_guesses(summary_text, raw_text, samples))
+    warn_duplicate_guesses(dups)
 
     if args.list:
         for n in sorted(samples):
-            g = f"  (guess: {guesses[n]})" if n in guesses else ""
+            shared = next((name for name, ns in dups.items() if n in ns), None)
+            g = (f"  (guess: {guesses[n]})" if n in guesses else
+                 f"  (guess: {shared}? shared with another speaker)" if shared else "")
             print(f"Speaker {n}{g}")
             for secs, text in samples[n][:2]:
                 print(f"    [{secs // 60:02d}:{secs % 60:02d}] {text[:110]}")
