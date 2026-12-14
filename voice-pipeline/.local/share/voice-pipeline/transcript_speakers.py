@@ -95,6 +95,19 @@ def find_audio(audio_dir, stem):
     return None
 
 
+def audio_corrupted(audio: Path) -> bool:
+    """True when the file was once decoded as text and re-encoded as UTF-8.
+
+    Every byte that wasn't valid UTF-8 becomes U+FFFD (EF BF BD), which wipes
+    out the MP3/AAC frame headers; ffmpeg then fails with "Header missing".
+    The original bytes are gone, so this can't be repaired, only detected.
+    Real audio essentially never contains that 3-byte run (~1 in 16M offsets),
+    so a few dozen in the first 64 KiB is decisive.
+    """
+    with audio.open("rb") as f:
+        return f.read(1 << 16).count(b"\xef\xbf\xbd") >= 32
+
+
 # First available player wins: afplay (macOS), paplay (PipeWire/Pulse), ffplay.
 PLAYERS = [("afplay", []), ("paplay", []),
            ("ffplay", ["-nodisp", "-autoexit", "-loglevel", "quiet"])]
@@ -165,6 +178,10 @@ def parse_cli_mappings(args, known_speakers):
 
 def prompt_mappings(samples, guesses, audio):
     mappings = {}
+    if audio and audio_corrupted(audio):
+        print(f"(audio file is corrupted, so playback is off: {audio.name} was "
+              "saved as text and its audio frames are unrecoverable)\n")
+        audio = None
     hints = "Enter = accept guess, '-' = skip" + (", 'p' = play audio" if audio else "")
     print(f"Assign names ({hints}):\n")
     for n in sorted(samples):
@@ -269,15 +286,16 @@ def pending_report(root: Path, audio_dir):
             summary = d / f"{p.stem} - Summary.md"
             guesses = (summary_guesses(summary.read_text(), text, samples)
                        if summary.exists() else {})
-            rows.append((sub, p.stem, len(samples), len(guesses),
-                         bool(find_audio(audio_dir, p.stem))))
+            audio = find_audio(audio_dir, p.stem)
+            status = ("no audio" if not audio else
+                      "audio ✗ corrupt" if audio_corrupted(audio) else "audio ✓")
+            rows.append((sub, p.stem, len(samples), len(guesses), status))
     if not rows:
         print("no transcripts with unconfirmed speakers 🎉")
         return
     rows.sort(key=lambda r: (r[0] != "Inbox", r[1]), reverse=False)
-    for sub, stem, n, g, has_audio in rows:
-        print(f"{sub + '/' + stem:<42} {n:>2} unnamed  {g:>2} guessed  "
-              f"{'audio ✓' if has_audio else 'no audio'}")
+    for sub, stem, n, g, status in rows:
+        print(f"{sub + '/' + stem:<42} {n:>2} unnamed  {g:>2} guessed  {status}")
     print(f"\n{len(rows)} transcripts pending — "
           f"run: transcript-speakers <stem>")
 

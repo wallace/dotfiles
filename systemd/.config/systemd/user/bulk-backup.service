@@ -5,7 +5,7 @@
 # makes it a real backup rather than a second copy on the same disk. The cost is
 # that the drive is often absent, which the exit status below accounts for.
 [Unit]
-Description=Snapshot /mnt/bulk photos and gdrive into restic on the T9
+Description=Snapshot /mnt/bulk photos and gdrive, plus vault audio, into restic on the T9
 Documentation=man:restic(1)
 # The source must be there. The destination deliberately is not required: an
 # absent T9 is handled in the script, which distinguishes "not plugged in" from
@@ -16,6 +16,10 @@ RequiresMountsFor=/mnt/bulk
 Type=oneshot
 Environment=PATH=%h/bin:/home/linuxbrew/.linuxbrew/bin:/usr/bin:/bin
 Environment=BULK_BACKUP_REPO=/mnt/t9/bulk-restic
+# The vault's audio archive rides along: Obsidian Sync is its only other copy,
+# and its version history was lost in the 2026-12-10 remote reset. On 12-03 a
+# restore rewrote 55 of those recordings as text, and nothing held a good copy.
+Environment="BULK_BACKUP_SRC=/mnt/bulk/photos /mnt/bulk/gdrive %h/Documents/first-obsidian/Transcripts/Audio"
 ExecStart=%h/bin/bulk-backup
 
 # 69/EX_UNAVAILABLE means the T9 was not plugged in, which is the expected
