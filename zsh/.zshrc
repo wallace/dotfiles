@@ -69,7 +69,7 @@ prompt pure
 
 plugins=(git)
 
-# Our own completion functions (_voice-speakers, _transcript-speakers, ...).
+# Our own completion functions (_set-speaker-count, _transcript-speakers, ...).
 # Must be on fpath before oh-my-zsh runs compinit.
 [ -d "$HOME/.zsh/completions" ] && fpath=("$HOME/.zsh/completions" $fpath)
 

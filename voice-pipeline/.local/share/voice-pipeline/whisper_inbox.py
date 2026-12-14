@@ -16,7 +16,8 @@ downstream changes.
 Speaker count: diarization guesses how many people are talking unless told,
 and on a two-person call that guess is what makes it trade voices mid-call.
 So nothing is transcribed until its count is known: put the count (2) or a
-range (2-4) in a <stem>.speakers file next to the audio. Until that file
+range (2-4) in a <stem>.speakers file next to the audio (set-speaker-count
+writes it, and can play clips to help you count). Until that file
 exists the recording waits in untranscribed/. --speakers (for --file runs)
 gives the count on the command line instead.
 
@@ -340,7 +341,7 @@ def main():
     waiting = [p for p in todo if not has_count(p)]
     todo = [p for p in todo if has_count(p)]
     if waiting:
-        log(f"{len(waiting)} waiting for a speaker count (write N to <stem>.speakers): "
+        log(f"{len(waiting)} waiting for a speaker count (run set-speaker-count): "
             + ", ".join(p.name for p in waiting))
     if args.limit:
         todo = todo[:args.limit]

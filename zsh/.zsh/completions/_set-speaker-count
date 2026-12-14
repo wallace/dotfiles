@@ -1,8 +1,8 @@
-#compdef voice-speakers
+#compdef set-speaker-count
 # Complete recordings still in $UNTRANSCRIBED_DIR, those waiting for a
 # speaker count first, then the counts themselves.
 
-_voice_speakers_stems() {
+_set_speaker_count_stems() {
   local dir=${UNTRANSCRIBED_DIR:-}
   [[ -d $dir ]] || return 1
   local -a waiting queued
@@ -22,5 +22,6 @@ _voice_speakers_stems() {
 }
 
 _arguments \
-  '1:recording:_voice_speakers_stems' \
-  '2:speaker count:((1\:"one speaker" 2\:"two speakers" 3\:"three speakers" 2-3\:"two or three" 2-4\:"two to four" 3-6\:"three to six" --clear\:"remove the count and hold it again"))'
+  '(- *)--list[list every recording and its state]' \
+  '1:recording:_set_speaker_count_stems' \
+  '2:speaker count:((1\:"one speaker" 2\:"two speakers" 3\:"three speakers" 2-3\:"two or three" 2-4\:"two to four" 3-6\:"three to six" --clear\:"remove the count and hold it again" --delete\:"delete the recording (asks first)"))'
