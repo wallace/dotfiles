@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# retranscribe - send a transcribed recording back through the pipeline from
+# scratch (new diarization with a speaker count, word-level splitting, new
+# summary). Old notes go to a backup folder, not the bin; --restore undoes it
+# until the re-run happens. See ~/.local/share/voice-pipeline/retranscribe.py.
+#
+#   retranscribe 260929_1208                 # asks first; count set later
+#   retranscribe 260929_1208 --speakers 2    # set the count at the same time
+#   retranscribe --restore 260929_1208       # undo
+set -euo pipefail
+CONF="$HOME/.config/voice-pipeline/env"
+if [[ -f "$CONF" ]]; then set -a; source "$CONF"; set +a; fi
+PYTHON="${VOICE_PIPELINE_PYTHON:-python3}"
+CODE_DIR="${VOICE_PIPELINE_DIR:-$HOME/.local/share/voice-pipeline}"
+exec "$PYTHON" "$CODE_DIR/retranscribe.py" "$@"

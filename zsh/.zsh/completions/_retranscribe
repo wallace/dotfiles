@@ -1,0 +1,48 @@
+#compdef retranscribe
+# Complete transcripts that still have archived audio (unnamed ones first);
+# after --restore, the recordings with a backup that can be put back.
+
+_retranscribe_stems() {
+  local inbox=${VAULT_INBOX:-} archive=${VOICE_PIPELINE_AUDIO_ARCHIVE:-}
+  [[ -d $inbox && -d $archive ]] || return 1
+  local -a unnamed named
+  local f s
+  for f in $inbox/*.md(N) $inbox:h/Reviewed/*.md(N); do
+    s=${f:t:r}
+    [[ $s == *' - Clean' || $s == *' - Summary' || $s == README ]] && continue
+    local -a audio=($archive/$s.(mp3|m4a|wav)(N))
+    (( $#audio )) || continue                               # no audio, nothing to redo
+    # Text-mangled audio (EF BF BD runs) can't be re-transcribed: leave it out.
+    (( $(head -c 65536 $audio[1] | grep -c -a $'\xef\xbf\xbd') < 32 )) || continue
+    if grep -q '^\*\*Speaker [0-9]' $f 2>/dev/null; then
+      unnamed+=("${s}:${f:h:t}, speakers unnamed")
+    else
+      named+=("${s}:${f:h:t}, speakers named")
+    fi
+  done
+  _describe -t unnamed 'transcript (speakers unnamed)' unnamed
+  _describe -t named 'transcript (already named)' named
+}
+
+_retranscribe_backups() {
+  local root=${XDG_STATE_HOME:-$HOME/.local/state}/voice-pipeline/retranscribe-backup
+  local -a stems
+  local d
+  for d in $root/*/retranscribe.json(N); do
+    d=${d:h:t}
+    stems+=("${d%-*-*}:backed up ${${d#*-}[1,8]}")
+  done
+  _describe -t backups 'recording to restore' stems
+}
+
+if (( ${words[(I)--restore]} )); then
+  _arguments '*:recording:_retranscribe_backups' '--restore[undo a re-transcription]'
+else
+  _arguments \
+    '*:transcript:_retranscribe_stems' \
+    '--speakers[set the speaker count now]:count:(1 2 3 2-3 2-4 3-6)' \
+    '--restore[undo: put the notes and audio back]' \
+    '--list-backups[list recordings that can be restored]' \
+    '--yes[do not ask for confirmation]' \
+    '--dry-run[show what would happen]'
+fi
