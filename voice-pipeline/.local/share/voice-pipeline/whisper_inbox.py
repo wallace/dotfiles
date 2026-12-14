@@ -50,23 +50,109 @@ def fmt_ts(secs: float) -> str:
     return f"{h}:{m:02d}:{s:02d}" if h else f"{m:02d}:{s:02d}"
 
 
-def to_blocks(result: dict) -> str:
+MIN_RUN_WORDS = 3   # shorter speaker runs inside a segment are treated as noise
+MIN_SWITCH_GAP = 0.15   # seconds of silence a real speaker change sits on
+
+
+def split_by_word_speaker(seg: dict, min_words: int = MIN_RUN_WORDS,
+                          min_gap: float = MIN_SWITCH_GAP):
+    """Split one WhisperX segment where its per-word speaker changes.
+
+    Whisper segments are cut on pauses, not on speaker changes, so in quick
+    back-and-forth one segment can hold both voices; labelling it with a
+    single speaker then puts one person's words in the other's mouth. The
+    diarizer also tags each word, so split there. Runs shorter than
+    min_words are folded into a neighbour, since a word or two flipping
+    speaker is usually diarization noise rather than a real interjection,
+    and a switch with less than min_gap seconds of silence before it is
+    dropped: people pause, however briefly, when the talker changes, while
+    the diarizer's mid-sentence flips sit between words spoken without one
+    (tuned on a 54-minute two-person call: real changes 0.18-2.8 s, false
+    ones 0.02-0.08 s).
+    Returns [(speaker, start_seconds, text), ...].
+    """
+    words = [w for w in seg.get("words") or [] if (w.get("word") or "").strip()]
+    if not words or not any(w.get("speaker") for w in words):
+        return [(seg.get("speaker"), seg.get("start", 0), (seg.get("text") or "").strip())]
+    runs = []   # [speaker, [words]]
+    current = seg.get("speaker")
+    for w in words:
+        current = w.get("speaker") or current      # unaligned words keep the run going
+        if runs and runs[-1][0] == current:
+            runs[-1][1].append(w)
+        else:
+            runs.append([current, [w]])
+    # Undo switches with no pause before them: join the two runs under the
+    # longer one's speaker, repeating until every remaining switch has a gap.
+    def gap(i):   # silence between run i and run i+1, None if unknown
+        a, b = runs[i][1][-1], runs[i + 1][1][0]
+        return b["start"] - a["end"] if "start" in b and "end" in a else None
+    i = 0
+    while i < len(runs) - 1:
+        g = gap(i)
+        if g is not None and g < min_gap:
+            keep = runs[i][0] if len(runs[i][1]) >= len(runs[i + 1][1]) else runs[i + 1][0]
+            runs[i] = [keep, runs[i][1] + runs[i + 1][1]]
+            del runs[i + 1]
+            i = max(i - 1, 0)   # the joined run may now match its left neighbour
+            if i + 1 < len(runs) and runs[i][0] == runs[i + 1][0]:
+                runs[i][1].extend(runs.pop(i + 1)[1])
+        else:
+            i += 1
+    # Too short to split with any confidence: keep the segment's own label.
+    if max(len(r[1]) for r in runs) < min_words:
+        return [(seg.get("speaker") or runs[0][0], seg.get("start", 0),
+                 " ".join(w["word"].strip() for w in words))]
+    # Fold the shortest run into its longer neighbour, again and again, until
+    # every run is long enough or only one is left. Shortest-first matters:
+    # in A A | B | A A it's the lone B word that is noise, not the A pairs.
+    while len(runs) > 1:
+        short = min(range(len(runs)), key=lambda i: len(runs[i][1]))
+        if len(runs[short][1]) >= min_words:
+            break
+        prev_len = len(runs[short - 1][1]) if short > 0 else -1
+        next_len = len(runs[short + 1][1]) if short + 1 < len(runs) else -1
+        target = short - 1 if prev_len >= next_len else short + 1
+        if target < short:
+            runs[target][1].extend(runs[short][1])
+        else:
+            runs[target][1][:0] = runs[short][1]
+        del runs[short]
+        # merging can leave neighbours with the same speaker: join them
+        i = 0
+        while i < len(runs) - 1:
+            if runs[i][0] == runs[i + 1][0]:
+                runs[i][1].extend(runs.pop(i + 1)[1])
+            else:
+                i += 1
+    out = []
+    for spk, ws in runs:
+        start = next((w["start"] for w in ws if "start" in w), seg.get("start", 0))
+        out.append((spk, start, " ".join(w["word"].strip() for w in ws)))
+    return out
+
+
+def to_blocks(result: dict, split_words: bool = True) -> str:
     """WhisperX JSON -> MacWhisper block markdown. SPEAKER_00.. become
     'Speaker 1'.. in order of first appearance; unlabelled segments get
-    'Unknown Speaker', which the pipeline treats as unlabelled."""
+    'Unknown Speaker', which the pipeline treats as unlabelled. With
+    split_words, a segment is split where its per-word speaker changes."""
     names = {}
     out = []
     for seg in result.get("segments", []):
-        text = (seg.get("text") or "").strip()
-        if not text:
+        if not (seg.get("text") or "").strip():
             continue
-        raw = seg.get("speaker")
-        if raw:
-            names.setdefault(raw, f"Speaker {len(names) + 1}")
-            label = names[raw]
-        else:
-            label = "Unknown Speaker"
-        out.append(f"**{label}**\n*{fmt_ts(seg.get('start', 0))}*\n{text}\n")
+        pieces = (split_by_word_speaker(seg) if split_words else
+                  [(seg.get("speaker"), seg.get("start", 0), seg["text"].strip())])
+        for raw, start, text in pieces:
+            if not text:
+                continue
+            if raw:
+                names.setdefault(raw, f"Speaker {len(names) + 1}")
+                label = names[raw]
+            else:
+                label = "Unknown Speaker"
+            out.append(f"**{label}**\n*{fmt_ts(start)}*\n{text}\n")
     return "\n".join(out)
 
 

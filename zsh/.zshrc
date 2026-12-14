@@ -69,6 +69,10 @@ prompt pure
 
 plugins=(git)
 
+# Our own completion functions (_voice-speakers, _transcript-speakers, ...).
+# Must be on fpath before oh-my-zsh runs compinit.
+[ -d "$HOME/.zsh/completions" ] && fpath=("$HOME/.zsh/completions" $fpath)
+
 source $ZSH/oh-my-zsh.sh
 
 # Set a larger history size (after oh-my-zsh loads)

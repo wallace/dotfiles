@@ -1,0 +1,26 @@
+#compdef voice-speakers
+# Complete recordings still in $UNTRANSCRIBED_DIR, those waiting for a
+# speaker count first, then the counts themselves.
+
+_voice_speakers_stems() {
+  local dir=${UNTRANSCRIBED_DIR:-}
+  [[ -d $dir ]] || return 1
+  local -a waiting queued
+  local f s
+  for f in $dir/*.(mp3|m4a|wav|MP3|M4A|WAV)(N); do
+    s=${${f:t}%.*}
+    if [[ -e $dir/$s.md ]]; then
+      continue                                    # transcribed, nothing left to set
+    elif [[ -f $dir/$s.speakers ]]; then
+      queued+=("${s}:queued for $(<$dir/$s.speakers) speakers")
+    else
+      waiting+=("${s}:waiting for a speaker count")
+    fi
+  done
+  _describe -t waiting 'recording waiting for a count' waiting
+  _describe -t queued 'recording already queued' queued
+}
+
+_arguments \
+  '1:recording:_voice_speakers_stems' \
+  '2:speaker count:((1\:"one speaker" 2\:"two speakers" 3\:"three speakers" 2-3\:"two or three" 2-4\:"two to four" 3-6\:"three to six" --clear\:"remove the count and hold it again"))'

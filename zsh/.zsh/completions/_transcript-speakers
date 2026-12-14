@@ -1,0 +1,31 @@
+#compdef transcript-speakers
+# Complete transcript stems in the vault Inbox and Reviewed folders:
+# ones that still have unnamed "Speaker N" turns first.
+
+_transcript_speakers_stems() {
+  local inbox=${VAULT_INBOX:-}
+  [[ -d $inbox ]] || return 1
+  local -a unnamed named
+  local f s
+  for f in $inbox/*.md(N) $inbox:h/Reviewed/*.md(N); do
+    s=${f:t:r}
+    [[ $s == *' - Clean' || $s == *' - Summary' || $s == README ]] && continue
+    if grep -q '^\*\*Speaker [0-9]' $f 2>/dev/null; then
+      unnamed+=("${s}:${f:h:t}, speakers still unnamed")
+    else
+      named+=("${s}:${f:h:t}, named (--turns/--fix/--swap)")
+    fi
+  done
+  _describe -t unnamed 'transcript with unnamed speakers' unnamed
+  _describe -t named 'transcript already named' named
+}
+
+_arguments \
+  '1:transcript:_transcript_speakers_stems' \
+  '*:mapping (N=Name):' \
+  '--list[show speakers and guesses]' \
+  '--turns[list named turns, optionally in a range]::range (MM:SS-MM:SS):' \
+  '*--fix[relabel turns in RANGE]:RANGE=NAME:' \
+  '*--swap[swap the two speakers in RANGE]:RANGE (MM:SS-MM:SS):' \
+  '--yes[apply --fix/--swap without asking]' \
+  '--dry-run[show what would change]'
