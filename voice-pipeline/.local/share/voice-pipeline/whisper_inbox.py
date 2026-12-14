@@ -13,6 +13,13 @@ NEXT TO the audio, in the block format MacWhisper used:
 voice-inbox then moves it into the vault Inbox exactly as before, so nothing
 downstream changes.
 
+Speaker count: diarization guesses how many people are talking unless told,
+and on a two-person call that guess is what makes it trade voices mid-call.
+So nothing is transcribed until its count is known: put the count (2) or a
+range (2-4) in a <stem>.speakers file next to the audio. Until that file
+exists the recording waits in untranscribed/. --speakers (for --file runs)
+gives the count on the command line instead.
+
 Speaker labels need a Hugging Face token (pyannote models are gated): put it in
 $HF_TOKEN or ~/.config/voice-pipeline/hf_token. Without one, transcripts are
 written unlabelled and pass 1 of transcript_pipeline.py infers speakers.
@@ -61,6 +68,32 @@ def to_blocks(result: dict) -> str:
             label = "Unknown Speaker"
         out.append(f"**{label}**\n*{fmt_ts(seg.get('start', 0))}*\n{text}\n")
     return "\n".join(out)
+
+
+def parse_speakers(spec):
+    """'2' -> (2, 2); '2-4' -> (2, 4); '' or None -> (None, None)."""
+    spec = (spec or "").strip()
+    if not spec:
+        return None, None
+    lo, _, hi = spec.partition("-")
+    try:
+        lo, hi = int(lo), int(hi or lo)
+    except ValueError:
+        raise ValueError(f"speaker count must be N or N-M, got {spec!r}")
+    if not 1 <= lo <= hi:
+        raise ValueError(f"speaker count must be N or N-M with 1 <= N <= M, got {spec!r}")
+    return lo, hi
+
+
+def speakers_for(audio: Path, default_spec):
+    """Per-recording <stem>.speakers sidecar wins over the default."""
+    sidecar = audio.with_suffix(".speakers")
+    spec = sidecar.read_text() if sidecar.exists() else default_spec
+    return parse_speakers(spec)
+
+
+def has_count(audio: Path) -> bool:
+    return audio.with_suffix(".speakers").exists()
 
 
 def hf_token():
@@ -127,7 +160,12 @@ def quarantine(audio: Path):
     log(f"UNREADABLE {audio.name} ({size} bytes, no decodable audio) -> {dest}")
 
 
-def transcribe(audio: Path, args, token) -> bool:
+def transcribe(audio: Path, args, token, out_dir: Path = None) -> bool:
+    try:
+        lo, hi = speakers_for(audio, args.speakers)
+    except ValueError as e:
+        log(f"FAILED {audio.name}: {e}")
+        return False
     with tempfile.TemporaryDirectory(prefix="whisperx-") as tmp:
         cmd = [args.whisperx, str(audio), "--model", args.model,
                "--compute_type", args.compute_type, "--batch_size", str(args.batch_size),
@@ -136,6 +174,9 @@ def transcribe(audio: Path, args, token) -> bool:
             cmd += ["--language", args.language]
         if token:
             cmd += ["--diarize", "--hf_token", token]
+            if lo:
+                cmd += ["--min_speakers", str(lo), "--max_speakers", str(hi)]
+                log(f"{audio.name}: diarizing for {lo if lo == hi else f'{lo}-{hi}'} speakers")
         t0 = time.time()
         proc = subprocess.run(cmd, capture_output=True, text=True)
         if proc.returncode != 0:
@@ -148,7 +189,7 @@ def transcribe(audio: Path, args, token) -> bool:
         md = to_blocks(json.loads(js.read_text()))
         if not md.strip():
             log(f"WARN {audio.name}: empty transcript (silence?) - writing it anyway")
-        dest = audio.with_suffix(".md")
+        dest = (out_dir / f"{audio.stem}.md") if out_dir else audio.with_suffix(".md")
         part = dest.with_name(dest.name + ".partial")
         part.write_text(md)
         part.rename(dest)   # atomic: voice-inbox never sees half a file
@@ -173,13 +214,48 @@ def main():
     ap.add_argument("--whisperx", default=shutil.which("whisperx")
                     or str(Path(sys.executable).with_name("whisperx")))
     ap.add_argument("--ollama-url", default="http://localhost:11434")
+    ap.add_argument("--speakers", default="",
+                    help="speaker count for a --file run, N or N-M "
+                         "(watch-folder runs read each recording's <stem>.speakers)")
+    ap.add_argument("--file", type=Path,
+                    help="transcribe just this audio file, even if it has a transcript")
+    ap.add_argument("--out", type=Path,
+                    help="with --file: write <stem>.md here instead of next to the audio")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--limit", type=int, default=0)
     args = ap.parse_args()
+    try:
+        parse_speakers(args.speakers)
+    except ValueError as e:
+        sys.exit(f"--speakers: {e}")
+
+    if args.file:
+        # One-off (re)transcription, e.g. to retry diarization with a known
+        # speaker count. Never touches the vault unless --out points there.
+        if not args.out and already_done(args.file.stem, args.file.parent, args.inbox):
+            sys.exit(f"{args.file.stem} already has a transcript; pass --out DIR "
+                     "to write the new one somewhere else")
+        if not has_audio(args.file):
+            sys.exit(f"{args.file}: no decodable audio")
+        token = hf_token()
+        if not token:
+            log("WARN: no HF token - transcribing WITHOUT speaker labels")
+        if args.dry_run:
+            log(f"would transcribe {args.file} -> {args.out or args.file.parent}")
+            return 0
+        if args.out:
+            args.out.mkdir(parents=True, exist_ok=True)
+        free_gpu(args.ollama_url)
+        return 0 if transcribe(args.file, args, token, args.out) else 1
 
     if not args.untranscribed or not args.untranscribed.is_dir():
         sys.exit(f"untranscribed dir not found: {args.untranscribed} (set UNTRANSCRIBED_DIR)")
     todo = list(pending(args.untranscribed, args.inbox))
+    waiting = [p for p in todo if not has_count(p)]
+    todo = [p for p in todo if has_count(p)]
+    if waiting:
+        log(f"{len(waiting)} waiting for a speaker count (write N to <stem>.speakers): "
+            + ", ".join(p.name for p in waiting))
     if args.limit:
         todo = todo[:args.limit]
     if not todo:

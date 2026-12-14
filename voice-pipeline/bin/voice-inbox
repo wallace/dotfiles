@@ -107,6 +107,8 @@ if [[ -n "${UNTRANSCRIBED_DIR:-}" && -d "$UNTRANSCRIBED_DIR" ]]; then
   while IFS= read -r -d '' a; do
     s="$(basename "$a")"
     s="${s%.*}"
+    # No <stem>.speakers yet = waiting on purpose for its speaker count, not stuck.
+    [[ -e "$UNTRANSCRIBED_DIR/$s.speakers" ]] || continue
     if [[ ! -e "$UNTRANSCRIBED_DIR/$s.md" && ! -e "$INBOX/$s.md"
           && ! -e "$INBOX/../$s.md" && ! -e "$REVIEWED/$s.md" ]]; then
       echo "WARN: '$s' has audio >30 min old but no transcript anywhere"

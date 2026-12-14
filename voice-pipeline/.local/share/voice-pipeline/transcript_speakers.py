@@ -7,6 +7,9 @@ Usage:
   transcript_speakers.py [opts] STEM                 # interactive
   transcript_speakers.py [opts] STEM 1=Anthony 2=Ray # direct mapping
   transcript_speakers.py [opts] STEM --list          # show speakers + guesses
+  transcript_speakers.py [opts] STEM --turns [RANGE]  # review named turns
+  transcript_speakers.py [opts] STEM --fix 23:02-25:40=Alice --swap 41:10
+                                                     # correct diarization slips
 
 Given a transcript stem (e.g. 260806_1416), finds the trio (raw, Clean,
 Summary) in Transcripts/Reviewed/ or Inbox/, then:
@@ -14,6 +17,13 @@ Summary) in Transcripts/Reviewed/ or Inbox/, then:
      also grows the labelled corpus the audio speaker-ID plan bootstraps from)
   2. rewrites "Speaker N" to the name across the trio
   3. adds names to `participants:` and #tags (from people.yaml) in frontmatter
+
+--fix RANGE=NAME relabels every turn starting in RANGE; --swap RANGE trades
+the two speakers' names there (two-person transcripts). RANGE is a turn's start
+time (23:02) or an inclusive span (23:02-25:40). Changes are previewed and
+confirmed, then applied to the raw transcript, the Clean note (paragraphs are
+split where the speaker changes) and the Summary's "Name:" lines; Summary prose
+that may describe a moved turn is listed for a manual look.
 
 Interactive mode shows each speaker's first utterances plus the Summary's
 "Unlabelled-speaker guesses" as defaults. Enter accepts the default, a name
@@ -336,6 +346,254 @@ def pending_report(root: Path, audio_dir):
           f"run: transcript-speakers <stem>")
 
 
+# --------------------------------------------------------------------------- #
+# --fix / --swap: correct turns that diarization gave to the wrong person
+# --------------------------------------------------------------------------- #
+RAW_TURN_RE = re.compile(r"^\*\*(?P<name>[^*\n]+)\*\*\n\*(?P<ts>\d+(?::\d+)+)\*\n(?P<text>[^\n]*)",
+                         re.M)
+CLEAN_PARA_RE = re.compile(
+    r"^\*\*(?P<label>[^*\n]+?):\*\* "
+    r"(?:(?P<link>\[(?P<ts>\d+(?::\d+)+)\]\((?P<href>[^)#]*)#t=\d+\)) )?(?P<text>.*)$", re.M)
+UNKNOWN = "Unknown Speaker"
+
+
+def fmt_secs(secs: int) -> str:
+    h, rem = divmod(secs, 3600)
+    m, s_ = divmod(rem, 60)
+    return f"{h}:{m:02d}:{s_:02d}" if h else f"{m:02d}:{s_:02d}"
+
+
+def raw_turns(raw_text: str):
+    return [{"name": m.group("name").strip(), "ts": m.group("ts"), "secs": _secs(m.group("ts")),
+             "text": m.group("text").strip(), "span": m.span("name")}
+            for m in RAW_TURN_RE.finditer(raw_text)]
+
+
+def parse_range(spec: str):
+    """'23:02' -> (1382, 1382); '23:02-25:40' -> (1382, 1540)."""
+    lo, sep, hi = spec.strip().partition("-")
+    try:
+        lo_s = _secs(lo.strip())
+        hi_s = _secs(hi.strip()) if sep else lo_s
+    except ValueError:
+        sys.exit(f"bad time range {spec!r}: use MM:SS or MM:SS-MM:SS")
+    if hi_s < lo_s:
+        sys.exit(f"bad time range {spec!r}: end is before start")
+    return lo_s, hi_s
+
+
+def plan_fixes(turns, fixes, swaps, aliases):
+    """new name per turn index, after applying --fix and --swap in order."""
+    new = [t["name"] for t in turns]
+    named = list(dict.fromkeys(t["name"] for t in turns
+                               if t["name"] != UNKNOWN and not t["name"].startswith("Speaker ")))
+    ops = [("fix", f) for f in fixes] + [("swap", s_) for s_ in swaps]
+    for kind, spec in ops:
+        if kind == "fix":
+            rng, eq, name = spec.partition("=")
+            if not eq or not name.strip():
+                sys.exit(f"--fix needs RANGE=NAME, got {spec!r}")
+            name = aliases.get(name.strip().lower(), name.strip())
+            lo, hi = parse_range(rng)
+        else:
+            if len(named) != 2:
+                sys.exit(f"--swap needs exactly two named speakers; this transcript has "
+                         f"{len(named)} ({', '.join(named) or 'none'}). Use --fix instead.")
+            lo, hi = parse_range(spec)
+        hit = [i for i, t in enumerate(turns) if lo <= t["secs"] <= hi]
+        if not hit:
+            sys.exit(f"no turn starts in {fmt_secs(lo)}"
+                     + (f"-{fmt_secs(hi)}" if hi != lo else "")
+                     + " (see --turns for the exact start times)")
+        for i in hit:
+            if kind == "fix":
+                new[i] = name
+            elif new[i] in named:
+                new[i] = named[1 - named.index(new[i])]
+    return new
+
+
+def align_clean(clean_text: str, turns):
+    """Map each Clean transcript paragraph to the raw turns it is made of.
+
+    The Clean note joins consecutive raw turns (and drops noise turns), so each
+    paragraph's text is matched turn by turn, in order, at the current offset.
+    Returns [(match, [(turn_index, start, end), ...])] or None if it doesn't line up.
+    """
+    section = clean_text.find("\n## Transcript\n")
+    if section < 0:
+        return None
+    paras, ri = [], 0
+    for m in CLEAN_PARA_RE.finditer(clean_text, section):
+        text, pos, pieces = m.group("text"), 0, []
+        while True:
+            while pos < len(text) and text[pos].isspace():
+                pos += 1
+            if pos >= len(text):
+                break
+            for k in range(ri, min(ri + 8, len(turns))):   # skip dropped noise turns
+                t = turns[k]["text"]
+                if t and text.startswith(t, pos):
+                    pieces.append((k, pos, pos + len(t)))
+                    ri, pos = k + 1, pos + len(t)
+                    break
+            else:
+                return None
+        paras.append((m, pieces))
+    return paras
+
+
+def name_of(label):
+    """'Alice #alice (inferred)' -> 'Alice'."""
+    return re.sub(r"\s+(#\S+|\(inferred\))", "", label).strip()
+
+
+def label_for(name, people):
+    tag = people.get(name)
+    return f"{name} #{tag}" if tag else name
+
+
+def fix_clean(clean_text, turns, new, people):
+    """Rewrite the Clean transcript section for the relabelled turns.
+
+    Paragraphs holding a changed turn are split where the speaker changes, and
+    a piece that now sits next to a paragraph with the same label is merged
+    into it (as the pipeline would have), so a fix followed by its reverse
+    gives back the original note. Untouched paragraphs are copied verbatim.
+    """
+    aligned = align_clean(clean_text, turns)
+    if aligned is None:
+        return None
+    if not aligned:
+        return clean_text
+    changed = {i for i, t in enumerate(turns) if new[i] != t["name"]}
+    # Follow the note's own style: only add #tags if its labels already carry them.
+    tagged = any("#" in m.group("label") for m, _ in aligned)
+    style = people if tagged else {}
+    blocks = []   # dict(label, link, text, touched, line, gap)
+    prev_end = aligned[0][0].start()
+    for m, pieces in aligned:
+        gap = clean_text[prev_end:m.start()]
+        prev_end = m.end()
+        if not any(k in changed for k, _, _ in pieces):
+            blocks.append({"label": m.group("label"), "link": (m.group("link") or "") + (" " if m.group("link") else ""),
+                           "text": m.group("text"), "touched": False, "line": m.group(0), "gap": gap})
+            continue
+        text, href = m.group("text"), m.group("href")
+        groups = []   # [key, first turn index, start, end]
+        for k, a, b in pieces:
+            key = new[k] if k in changed else None     # None = keep this paragraph's label
+            if groups and groups[-1][0] == key:
+                groups[-1][3] = b
+            else:
+                groups.append([key, k, a, b])
+        for gi, (key, k, a, b) in enumerate(groups):
+            t = turns[k]
+            link = f"[{t['ts']}]({href}#t={t['secs']}) " if href is not None else ""
+            blocks.append({"label": m.group("label") if key is None else label_for(key, style),
+                           "link": link, "text": text[a:b], "touched": True, "line": None,
+                           "gap": gap if gi == 0 else "\n\n"})
+    merged = []
+    for b in blocks:
+        prev = merged[-1] if merged else None
+        if (prev and name_of(prev["label"]) == name_of(b["label"])
+                and (prev["touched"] or b["touched"])
+                and not b["gap"].strip()):
+            prev["text"] += " " + b["text"]
+            prev["touched"], prev["line"] = True, None
+        else:
+            merged.append(dict(b))
+    body = "".join(b["gap"] + (b["line"] if b["line"] is not None
+                               else f"**{b['label']}:** {b['link']}{b['text']}")
+                   for b in merged)
+    first, last = aligned[0][0].start(), aligned[-1][0].end()
+    return clean_text[:first] + body + clean_text[last:]
+
+
+def fix_summary(summary_text, turns, new):
+    """Relabel 'Name:' key-point lines at a moved turn; list prose lines to check."""
+    moved = {t["secs"]: (t["name"], new[i]) for i, t in enumerate(turns) if new[i] != t["name"]}
+    review = []
+
+    def sub(m):
+        secs = int(m.group("secs"))
+        if secs not in moved:
+            return m.group(0)
+        old, new_name = moved[secs]
+        rest = m.group("rest")
+        if rest.startswith(f"{old}: "):
+            return m.group("lead") + new_name + rest[len(old):]
+        review.append(m.group(0).strip()[:140])
+        return m.group(0)
+
+    text = re.sub(r"^(?P<lead>- \[[\d:]+\]\([^)]*#t=(?P<secs>\d+)\) )(?P<rest>.*)$",
+                  sub, summary_text, flags=re.M)
+    return text, review
+
+
+def show_turns(turns, spec):
+    lo, hi = parse_range(spec) if spec else (0, float("inf"))
+    for t in turns:
+        if lo <= t["secs"] <= hi:
+            print(f"[{t['ts']:>7}] {t['name']}: {t['text'][:100]}")
+
+
+def run_fixes(args, trio, people, aliases):
+    raw_path = trio[""]
+    raw_text = raw_path.read_text()
+    turns = raw_turns(raw_text)
+    if not turns:
+        sys.exit("no speaker turns found in the raw transcript")
+    new = plan_fixes(turns, args.fix or [], args.swap or [], aliases)
+    changed = [i for i, t in enumerate(turns) if new[i] != t["name"]]
+    if not changed:
+        sys.exit("nothing to change: those turns already have those names")
+    for i in changed:
+        t = turns[i]
+        print(f"[{t['ts']:>7}] {t['name']} -> {new[i]}: {t['text'][:80]}")
+    print(f"\n{len(changed)} turn(s) to relabel.")
+
+    # Compute every new text before writing any, so a mismatch writes nothing.
+    out = {}
+    text = raw_text
+    for i in reversed(changed):
+        a, b = turns[i]["span"]
+        text = text[:a] + new[i] + text[b:]
+    out[""] = text
+    new_names = list(dict.fromkeys(new[i] for i in changed if new[i] != UNKNOWN))
+    review = []
+    if " - Clean" in trio:
+        clean = fix_clean(trio[" - Clean"].read_text(), turns, new, people)
+        if clean is None:
+            sys.exit("the Clean note's transcript doesn't line up with the raw turns "
+                     "(edited by hand?), so nothing was changed")
+        # The Clean note repeats the Summary's key points above its transcript.
+        clean, clean_review = fix_summary(clean, turns, new)
+        review += [l for l in clean_review if l not in review]
+        clean, _ = add_frontmatter_items(clean, "participants", new_names)
+        out[" - Clean"] = clean
+    if " - Summary" in trio:
+        summary, review = fix_summary(trio[" - Summary"].read_text(), turns, new)
+        summary, _ = add_frontmatter_items(summary, "participants", new_names)
+        out[" - Summary"] = summary
+
+    if args.dry_run:
+        print("DRY RUN: nothing written")
+        return
+    if not args.yes:
+        if not sys.stdin.isatty():
+            sys.exit("not a terminal: pass --yes to apply")
+        if input("Apply? [y/N] ").strip().lower() not in ("y", "yes"):
+            sys.exit("nothing changed")
+    for sfx, text in out.items():
+        trio[sfx].write_text(text)
+        print(f"wrote {trio[sfx].name}")
+    if review:
+        print("\nSummary lines at moved turns that aren't 'Name:' lines; check them by hand:")
+        for line in review:
+            print(f"  {line}")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("stem", nargs="?", default=None,
@@ -347,6 +605,13 @@ def main():
     ap.add_argument("--audio-dir", type=Path, default=None,
                     help="archived audio folder; enables 'p' playback in interactive mode")
     ap.add_argument("--list", action="store_true", help="show speakers and exit")
+    ap.add_argument("--turns", nargs="?", const="", metavar="RANGE",
+                    help="list named turns (optionally only those starting in RANGE)")
+    ap.add_argument("--fix", action="append", metavar="RANGE=NAME",
+                    help="relabel turns starting in RANGE (MM:SS or MM:SS-MM:SS); repeatable")
+    ap.add_argument("--swap", action="append", metavar="RANGE",
+                    help="swap the two speakers' names in RANGE; repeatable")
+    ap.add_argument("--yes", action="store_true", help="apply --fix/--swap without asking")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
 
@@ -356,9 +621,19 @@ def main():
 
     trio = find_trio(args.transcripts_dir, args.stem)
     raw_text = trio[""].read_text()
+    if args.turns is not None:
+        show_turns(raw_turns(raw_text), args.turns)
+        return
+    if args.fix or args.swap:
+        people, aliases = load_people(args.people)
+        run_fixes(args, trio, people, aliases)
+        return
     samples = raw_speakers(raw_text)
     if not samples:
-        sys.exit("no '**Speaker N**' labels found in the raw transcript")
+        sys.exit("every speaker already has a name. To correct turns diarization gave "
+                 "to the wrong person:\n"
+                 f"  transcript-speakers {args.stem} --turns [MM:SS-MM:SS]   # review\n"
+                 f"  transcript-speakers {args.stem} --fix MM:SS-MM:SS=Name  # or --swap MM:SS-MM:SS")
     summary_text = trio[" - Summary"].read_text() if " - Summary" in trio else ""
     guesses, dups = split_duplicate_guesses(
         summary_guesses(summary_text, raw_text, samples))
