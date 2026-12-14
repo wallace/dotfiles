@@ -75,6 +75,17 @@ plugins=(git)
 
 source $ZSH/oh-my-zsh.sh
 
+# Voice-pipeline commands: one recording per line, newest first, with a
+# heading per group (zsh otherwise packs entries that share a description
+# into unreadable columns).
+() {
+  local ctx=':completion:*:*:(transcript-speakers|set-speaker-count|retranscribe):*'
+  zstyle $ctx list-grouped false
+  zstyle $ctx group-name ''
+  zstyle $ctx sort false
+  zstyle "$ctx:descriptions" format '%F{yellow}%B%d%b%f'
+}
+
 # Set a larger history size (after oh-my-zsh loads)
 HISTSIZE=200000
 SAVEHIST=200000
