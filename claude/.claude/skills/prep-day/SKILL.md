@@ -18,8 +18,16 @@ a schedule refresh if the calendar changed.
 
 ## Paths & conventions
 
-- Vault: `/Users/jonathanwallace/Documents/first-obsidian`
-- Daily notes: `02-Daily-Notes/2026/YYYY-MM-DD.md` (template:
+- Vault: detect it, never hardcode a machine-specific path. Use
+  `$OBSIDIAN_VAULT` if set, otherwise `$HOME/Documents/first-obsidian`
+  (same relative path on macOS and Linux). Resolve it first with
+  `echo "${OBSIDIAN_VAULT:-$HOME/Documents/first-obsidian}"`, and confirm it
+  contains `02-Daily-Notes/` and `.obsidian/`. If it doesn't, stop and tell
+  Jonathan which path was tried: never create a fresh vault or daily-notes
+  tree somewhere else. Name the resolved vault path and host in the final
+  summary so a run on the wrong machine is obvious. All paths below are
+  relative to the vault.
+- Daily notes: `02-Daily-Notes/<YYYY>/YYYY-MM-DD.md` (year folder of the note's own date, so early-January sweeps also read last year's folder) (template:
   `02-Daily-Notes/Templates/Daily Log Template.md`)
 - Transcript inbox: `Transcripts/Inbox/` — pairs `<id>.md` (raw) and
   `<id> - Summary.md` (summary + todos + full transcript). Reviewed pairs live in `Transcripts/Reviewed/`.
