@@ -11,19 +11,20 @@ Usage:
   transcript_speakers.py [opts] STEM --fix 23:02-25:40=Alice --swap 41:10
                                                      # correct diarization slips
 
-Given a transcript stem (e.g. 260806_1416), finds the trio (raw, Clean,
-Summary) in Transcripts/Reviewed/ or Inbox/, then:
+Given a transcript stem (e.g. 260806_1416), finds its notes (raw and Summary,
+plus a "- Clean" note if an old one is left) in Transcripts/Reviewed/ or Inbox/,
+then:
   1. records the Speaker N -> Name mapping in speakers.yaml `files:` (durable;
      also grows the labelled corpus the audio speaker-ID plan bootstraps from)
-  2. rewrites "Speaker N" to the name across the trio
+  2. rewrites "Speaker N" to the name across the notes
   3. adds names to `participants:` and #tags (from people.yaml) in frontmatter
 
 --fix RANGE=NAME relabels every turn starting in RANGE; --swap RANGE trades
 the two speakers' names there (two-person transcripts). RANGE is a turn's start
 time (23:02) or an inclusive span (23:02-25:40). Changes are previewed and
-confirmed, then applied to the raw transcript, the Clean note (paragraphs are
-split where the speaker changes) and the Summary's "Name:" lines; Summary prose
-that may describe a moved turn is listed for a manual look.
+confirmed, then applied to the raw transcript, the Summary note's transcript
+section (paragraphs are split where the speaker changes) and its "Name:" key
+points; prose that may describe a moved turn is listed for a manual look.
 
 Background: name a "speaker" Background (or bg) when it isn't a person in
 the conversation (a TV, a video, someone else's call). Its lines stay in the
@@ -318,6 +319,13 @@ def add_frontmatter_items(text: str, key: str, values):
     if not fm or not values:
         return text, 0
     body, added = fm.group(1), 0
+    # Obsidian writes an empty or short list inline ("participants: []",
+    # "tags: [a, b]"). Turn that into the block form the code below edits.
+    flow = re.search(rf"^{key}:[ \t]*\[(.*)\][ \t]*\n", body, re.M)
+    if flow:
+        items = [v.strip() for v in flow.group(1).split(",") if v.strip()]
+        block = f"{key}:\n" + "".join(f"  - {v}\n" for v in items)
+        body = body[:flow.start()] + block + body[flow.end():]
     # Items may be indented ("  - x", as the pipeline writes them) or not;
     # match either and reuse the list's own indent, or the YAML breaks.
     key_m = re.search(rf"^{key}:[ \t]*\n((?:[ \t]*- .*\n)*)", body, re.M)
@@ -646,20 +654,21 @@ def run_fixes(args, trio, people, aliases):
     out[""] = text
     new_names = list(dict.fromkeys(new[i] for i in changed if new[i] != UNKNOWN and is_person(new[i])))
     review = []
-    if " - Clean" in trio:
-        clean = fix_clean(trio[" - Clean"].read_text(), turns, new, people)
-        if clean is None:
-            sys.exit("the Clean note's transcript doesn't line up with the raw turns "
-                     "(edited by hand?), so nothing was changed")
-        # The Clean note repeats the Summary's key points above its transcript.
-        clean, clean_review = fix_summary(clean, turns, new)
-        review += [l for l in clean_review if l not in review]
-        clean, _ = add_frontmatter_items(clean, "participants", new_names)
-        out[" - Clean"] = clean
-    if " - Summary" in trio:
-        summary, review = fix_summary(trio[" - Summary"].read_text(), turns, new)
-        summary, _ = add_frontmatter_items(summary, "participants", new_names)
-        out[" - Summary"] = summary
+    # The Summary note carries the transcript (older notes kept it in a
+    # separate "- Clean" note, handled the same way if one is still around).
+    for sfx in (" - Clean", " - Summary"):
+        if sfx not in trio:
+            continue
+        note = trio[sfx].read_text()
+        if "\n## Transcript\n" in note:
+            note = fix_clean(note, turns, new, people)
+            if note is None:
+                sys.exit(f"the transcript in {trio[sfx].name} doesn't line up with the "
+                         "raw turns (edited by hand?), so nothing was changed")
+        note, note_review = fix_summary(note, turns, new)
+        review += [l for l in note_review if l not in review]
+        note, _ = add_frontmatter_items(note, "participants", new_names)
+        out[sfx] = note
 
     if args.dry_run:
         print("DRY RUN: nothing written")

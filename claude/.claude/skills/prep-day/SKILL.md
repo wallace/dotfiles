@@ -21,8 +21,8 @@ a schedule refresh if the calendar changed.
 - Vault: `/Users/jonathanwallace/Documents/first-obsidian`
 - Daily notes: `02-Daily-Notes/2026/YYYY-MM-DD.md` (template:
   `02-Daily-Notes/Templates/Daily Log Template.md`)
-- Transcript inbox: `Transcripts/Inbox/` — trios `<id>.md`, `<id> - Clean.md`,
-  `<id> - Summary.md`. Reviewed trios live in `Transcripts/Reviewed/`.
+- Transcript inbox: `Transcripts/Inbox/` — pairs `<id>.md` (raw) and
+  `<id> - Summary.md` (summary + todos + full transcript). Reviewed pairs live in `Transcripts/Reviewed/`.
 - Task statuses: `- [ ]` open · `- [x]` done · `- [/]` in progress ·
   `- [-]` cancelled · `- [>]` forwarded (moved to a later daily note).
 - Rollover arrows: each time a task is carried to a new day, append one `➡️`
@@ -123,7 +123,8 @@ its children as a unit.
 List `Transcripts/Inbox/* - Summary.md` with `status: untriaged`. Process the
 **5 most recent** by default (mention how many remain; offer to burn more down).
 For each, read frontmatter (`topic`, `recorded`, `participants`) plus the
-`## My action items` and `## Possible follow-ups` sections. Collect the items as
+`## My action items` and `## Possible follow-ups` sections. Read only
+above `## Transcript`: the full transcript follows it and is long. Collect the items as
 candidates — do NOT write them into the daily note yet; they go into the
 decision message (Step 5). `## Team commitments` are not Jonathan's tasks;
 surface them only as meeting-prep context.
@@ -131,7 +132,7 @@ surface them only as meeting-prep context.
 After Jonathan decides (Step 6): promoted items land under `### 🆕 New Tasks` as
 `- [ ] <text> #project/<slug> (from [[<id> - Summary]])`. Then for every summary
 processed — regardless of whether items were promoted — set `status: triaged`
-in its frontmatter and move the whole trio (raw, Clean, Summary) to
+in its frontmatter and move both notes (raw, Summary) to
 `Transcripts/Reviewed/`.
 
 ## Step 4 — Meeting prep
@@ -167,7 +168,7 @@ End with one compact message:
   forms: "friday", "+1w", "next month"). Remove its ‼️ (it's scheduled, not
   aging); keep existing arrows as history. It stops rolling until due.
 - **drop** → change to `- [-]` (cancelled) in today's note. Never hard-delete.
-- File all processed transcript trios to Reviewed as described in Step 3.
+- File all processed transcript pairs to Reviewed as described in Step 3.
 - Close with a 3-line summary: tasks kept/dropped, transcripts filed and
   remaining in inbox, first meeting time.
 
@@ -192,7 +193,7 @@ questions), skip the Step 5/6 dialogue entirely:
 ## Guardrails
 
 - Batch file edits; don't narrate every one.
-- Never modify transcript raw/Clean content — only Summary frontmatter status.
+- Never modify transcript content (raw note, or the Summary body) — only Summary frontmatter status.
 - Never touch `02-Daily-Notes/2025` and earlier.
 - If anything in a swept file looks like data corruption or an interrupted prior
   run (e.g. `[>]` with no forward link), report it rather than "fixing" it.

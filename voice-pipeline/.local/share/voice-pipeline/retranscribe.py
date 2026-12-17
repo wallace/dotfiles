@@ -4,7 +4,7 @@
 For recordings transcribed before speaker counts and word-level splitting,
 or whose diarization went badly. For each STEM this:
 
-  1. moves its notes (raw, Clean, Summary) out of the vault into a backup
+  1. moves its notes (raw, Summary, any old Clean) out of the vault into a backup
      folder ($XDG_STATE_HOME/voice-pipeline/retranscribe-backup/), not deleting them;
   2. removes its speakers.yaml files: entry (re-diarization renumbers the
      speakers, so old "Speaker 2: Alice" mappings would mislabel the new

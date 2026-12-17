@@ -249,7 +249,7 @@ Run Stage 1 against a real Inbox file with `--no-llm`. This needs no Ollama and 
 parsing + name mapping work.
 
 ```bash
-voice-transcript "$VAULT_INBOX/260512_1007.md" --no-llm --clean-transcript
+voice-transcript "$VAULT_INBOX/260512_1007.md" --no-llm
 ```
 
 Expected (counts will vary by file; the default two-pass grouping splits unlabelled
@@ -257,10 +257,10 @@ runs aggressively, so expect more turns than the old single-pass numbers):
 
 ```
 [stage1] 869 segments -> ~80 turns (~55 unlabelled), recorded=2026-05-12 10:07:00
-[write] .../Transcripts/Inbox/260512_1007 - Clean.md
+[write] .../Transcripts/Inbox/260512_1007 - Summary.md
 ```
 
-**Checkpoint:** the run prints `[stage1]` then `[write]`; the Clean file shows real
+**Checkpoint:** the run prints `[stage1]` then `[write]`; the Summary note's transcript shows real
 names with `#handle` tags where the roster knows them, `Unlabeled` elsewhere.
 
 ---
@@ -268,7 +268,7 @@ names with `#handle` tags where the roster knows them, `Unlabeled` elsewhere.
 ## 7. Full run — two-pass (default)
 
 ```bash
-voice-transcript "$VAULT_INBOX/260512_1007.md" --clean-transcript
+voice-transcript "$VAULT_INBOX/260512_1007.md"
 ```
 
 Pass 1 streams one verdict per unlabelled chunk (this is the slow part — one small
@@ -283,18 +283,17 @@ then pass 2 writes the summary:
 [pass1] identified N chunk(s)
 [pass1] ~60 turns after merge; inferred: {'Jonathan': 4, 'Robbie': 3, ...}; still unlabelled: M
 [write] .../Transcripts/Inbox/260512_1007 - Summary.md
-[write] .../Transcripts/Inbox/260512_1007 - Clean.md
 ```
 
-Inferred names appear as `Name #tag (inferred)` in the Clean transcript. Tuning knobs
+Inferred names appear as `Name #tag (inferred)` in the Summary note's transcript. Tuning knobs
 in `config.yaml`: `split_gap` (default 8 s), `max_unlabelled_segs` (12),
 `id_max_tokens` (120), `max_tokens` (4096).
 
 **A/B against single-pass** (old one-shot behaviour) whenever you want to re-evaluate:
 
 ```bash
-voice-transcript "$VAULT_INBOX/260512_1007.md" --clean-transcript --single-pass --suffix " (A)"
-voice-transcript "$VAULT_INBOX/260512_1007.md" --clean-transcript --suffix " (B)"
+voice-transcript "$VAULT_INBOX/260512_1007.md" --single-pass --suffix " (A)"
+voice-transcript "$VAULT_INBOX/260512_1007.md" --suffix " (B)"
 ```
 
 **Checkpoint:** both files exist; `[pass1]` shows names spread across multiple people
@@ -381,8 +380,8 @@ Done: 7 succeeded, 0 failed.
 And on a second run: `Inbox clean: nothing to process.`
 
 **Checkpoint:** dry-run lists exactly the transcripts you expect (no generated files);
-a real run ends `... 0 failed`, and every transcript has its `- Summary.md` /
-`- Clean.md` beside it, ready for triage (Step 9).
+a real run ends `... 0 failed`, and every transcript has its `- Summary.md`
+beside it, ready for triage (Step 9).
 
 > **Note — optional hands-off mode**
 > A Hammerspoon watcher (`voice-transcript-watcher.lua`) exists that auto-processes

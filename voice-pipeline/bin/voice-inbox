@@ -29,7 +29,7 @@ REVIEWED="$INBOX/../Reviewed"
 
 DRY=0
 SINCE=""
-ARGS=(--clean-transcript)
+ARGS=()
 expect_since=0
 for a in "$@"; do
   if [[ $expect_since -eq 1 ]]; then

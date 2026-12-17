@@ -25,17 +25,17 @@ Stages:
 
 Usage:
     # default: two-pass
-    python transcript_pipeline.py FILE --clean-transcript
+    python transcript_pipeline.py FILE
     # single pass (for A/B comparison against two-pass)
-    python transcript_pipeline.py FILE --clean-transcript --single-pass --suffix " (A)"
+    python transcript_pipeline.py FILE --single-pass --suffix " (A)"
     # deterministic only:
-    python transcript_pipeline.py FILE --no-llm --clean-transcript
+    python transcript_pipeline.py FILE --no-llm
 
-Outputs (original transcript is never modified):
-    "<stem> - Summary<suffix>.md"   summary + todos
-    "<stem> - Clean<suffix>.md"     with --clean-transcript: same summary header,
-                                    then the full relabelled transcript. Inferred
-                                    names are marked "(inferred)".
+Output (original transcript is never modified):
+    "<stem> - Summary<suffix>.md"   summary + todos, then the full relabelled
+                                    transcript with seek links. Inferred names
+                                    are marked "(inferred)". (A separate
+                                    "- Clean" note used to repeat all of this.)
 """
 from __future__ import annotations
 
@@ -757,13 +757,10 @@ def render_note(stem, frontmatter, data, recorded, people, recorder=None,
       - "Team commitments": others' explicit commitments -> plain bullets
       - "Possible follow-ups": implied/aspirational items and junk-owner items
         -> plain bullets
-    If transcript_text is given, this is the "- Clean.md" variant: the full
-    relabelled transcript is appended, and "My action items" render as plain
-    bullets (not checkboxes) so the canonical Summary note is the ONLY source
-    of tickable todos - otherwise every task is double-counted in task queries.
+    If transcript_text is given, the full relabelled transcript is appended
+    under "## Transcript".
     """
-    as_tasks = transcript_text is None      # Summary -> checkboxes; Clean -> bullets
-    box = "- [ ] " if as_tasks else "- "
+    box = "- [ ] "
     L = [frontmatter, ""]
     if audio_ref:
         L.append(f"![[{audio_ref[0]}/{audio_ref[1]}]]")
@@ -890,9 +887,6 @@ def main():
                     help="Skip pass-1 speaker identification (two-pass is the default).")
     ap.add_argument("--suffix", default="",
                     help='Appended to output names, e.g. --suffix " (B)" for A/B runs.')
-    ap.add_argument("--clean-transcript", action="store_true",
-                    help="Also write a named, de-noised transcript file. After an LLM "
-                         "run it carries the same summary header as the Summary note.")
     args = ap.parse_args()
 
     cfg = load_yaml(args.config, {})
@@ -947,7 +941,7 @@ def main():
         n_unlabelled = 0
         print(f"[profile] all unlabelled turns -> {recorder}")
 
-    clean_path = src.with_name(f"{stem} - Clean{args.suffix}.md")
+    out_path = src.with_name(f"{stem} - Summary{args.suffix}.md")
 
     # Archived source audio -> clickable seek timestamps (Media Extended).
     audio_fname = find_audio(stem, args.audio_dir)
@@ -959,14 +953,13 @@ def main():
 
     if args.no_llm:
         # No summary available without the LLM: frontmatter + transcript only.
-        if args.clean_transcript:
-            fm = build_frontmatter(stem, recorded,
-                                   participants_from_turns(turns), "", tag_people,
-                                   category=prof.get("category"))
-            clean_path.write_text(fm + "\n## Transcript\n\n"
-                                  + render_transcript(turns, tag_people, audio_ref)
-                                  + "\n")
-            print(f"[write] {clean_path}")
+        fm = build_frontmatter(stem, recorded,
+                               participants_from_turns(turns), "", tag_people,
+                               category=prof.get("category"))
+        out_path.write_text(fm + "\n## Transcript\n\n"
+                            + render_transcript(turns, tag_people, audio_ref)
+                            + "\n")
+        print(f"[write] {out_path}")
         return
 
     roster_block = build_roster_block(cast_people, mapping, recorder)
@@ -1016,19 +1009,12 @@ def main():
     fm = build_frontmatter(stem, recorded, participants, data.get("topic", ""),
                            tag_people, category=prof.get("category"))
 
+    display_text = render_transcript(turns, tag_people, audio_ref)
     note = render_note(stem, fm, data, recorded, tag_people, recorder=recorder,
+                       transcript_text=display_text,
                        audio_ref=audio_ref, audio_path=audio_path)
-    out_path = src.with_name(f"{stem} - Summary{args.suffix}.md")
     out_path.write_text(note + "\n")
     print(f"[write] {out_path}")
-
-    if args.clean_transcript:
-        display_text = render_transcript(turns, tag_people, audio_ref)
-        clean_note = render_note(stem, fm, data, recorded, tag_people,
-                                 recorder=recorder, transcript_text=display_text,
-                                 audio_ref=audio_ref, audio_path=audio_path)
-        clean_path.write_text(clean_note + "\n")
-        print(f"[write] {clean_path}")
 
 
 if __name__ == "__main__":

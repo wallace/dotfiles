@@ -55,5 +55,5 @@ This repo is public. Real secrets and rosters must never be committed.
 Python preprocessor + local Ollama LLM pass that enriches voice-memo transcripts; runs
 fully offline. Entry point is the stowed `bin/voice-transcript`; code lives under
 `.local/share/voice-pipeline/`. See `voice-pipeline/README.md` for setup and flags
-(`--no-llm`, `--clean-transcript`). It never modifies the source transcript; it writes
+(`--no-llm`, `--single-pass`). It never modifies the source transcript; it writes
 `<stem> - Summary.md`.
