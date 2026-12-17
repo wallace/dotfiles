@@ -383,6 +383,21 @@ New-Item -ItemType Directory -Force -Path "$env:USERPROFILE\Documents\PowerShell
 New-Item -ItemType HardLink -Path "$env:USERPROFILE\Documents\PowerShell\Microsoft.PowerShell_profile.ps1" -Target "$PWD\powershell\Documents\PowerShell\Microsoft.PowerShell_profile.ps1" -Force
 ```
 
+Mouse scroll direction (natural / Mac-style, e.g. for a Magic Mouse). Windows
+only offers this switch for touchpads; for mice it is a per-device registry
+value, set by [windows/Set-MouseScrollDirection.ps1](windows/Set-MouseScrollDirection.ps1).
+Connect the mouse, then in an **elevated** PowerShell:
+
+```
+# Natural scrolling for every connected mouse (-Filter '*004C*' = Apple mice only)
+powershell -ExecutionPolicy Bypass -File .\windows\Set-MouseScrollDirection.ps1
+# Undo
+powershell -ExecutionPolicy Bypass -File .\windows\Set-MouseScrollDirection.ps1 -Direction Traditional
+```
+
+Switch the mouse off and on (or sign out and back in) afterwards. A Magic Mouse
+needs Apple's Boot Camp driver or Magic Utilities before it scrolls at all.
+
 #### All Platforms
 
 Already covered by the [full Linux walkthrough](#full-linux-walkthrough-fresh-box-nothing-but-the-stock-image) — skip this if you followed it.
