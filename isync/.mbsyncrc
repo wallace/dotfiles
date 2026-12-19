@@ -160,7 +160,7 @@ SyncState *
 Expunge Near
 
 Channel outlook-sent
-Far :outlook-remote:"Sent"
+Far :outlook-remote:"Sent Items"
 Near :outlook-local:sent
 Create Near
 SyncState *
