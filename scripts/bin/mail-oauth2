@@ -1,0 +1,331 @@
+#!/usr/bin/env python3
+"""OAuth2 access tokens for IMAP/SMTP (XOAUTH2), for mbsync and msmtp.
+
+Outlook.com no longer accepts passwords or app passwords over IMAP/SMTP; the
+client has to present a short-lived OAuth2 access token instead. This script
+is the PassCmd / passwordeval that produces one.
+
+    mail-oauth2 --authorize NAME   one-time: browser consent, stores tokens
+    mail-oauth2 NAME               print a valid access token (refreshing it)
+    mail-oauth2 --email NAME       print the account's address (for UserCmd)
+
+NAME picks ~/.config/mail-oauth2/NAME.conf, a key=value file kept OUT of the
+dotfiles repo because it holds the address. Keys:
+
+    provider=microsoft     (the only provider defined below)
+    email=                 filled in by --authorize from the sign-in
+    client_id=, tenant=    optional overrides
+
+Storage follows the rest of the mail setup: the long-lived refresh token goes
+in the login keyring via secret-tool (unlocked with the GNOME session, so the
+sync timers work unattended), never on disk. The one-hour access token is
+cached in $XDG_RUNTIME_DIR, which is tmpfs and private to the user.
+
+Microsoft rotates refresh tokens: every refresh returns a new one, and it is
+written back to the keyring each time. An unused refresh token expires after
+90 days, so a box that stops syncing for three months needs --authorize again.
+
+The client ID is Thunderbird's public (native, secret-less) registration, the
+same one most open-source mail tools use for Outlook.com. Its consent screen
+therefore says "Thunderbird". The authorization-code flow with PKCE uses a
+loopback redirect on a random port, so the browser hands the code straight
+back here -- no copy and paste.
+"""
+
+import argparse
+import base64
+import fcntl
+import hashlib
+import http.server
+import json
+import os
+import secrets
+import shutil
+import socket
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+PROVIDERS = {
+    "microsoft": {
+        "client_id": "9e5f94bc-e8a4-4e73-b8be-63364c29d753",  # Thunderbird
+        "tenant": "common",
+        "authorize": "https://login.microsoftonline.com/{tenant}/oauth2/v2.0/authorize",
+        "token": "https://login.microsoftonline.com/{tenant}/oauth2/v2.0/token",
+        # openid+email only so the id_token names the account; IMAP/SMTP are
+        # the scopes that matter, offline_access is what yields a refresh token.
+        "scope": "openid email offline_access "
+                 "https://outlook.office.com/IMAP.AccessAsUser.All "
+                 "https://outlook.office.com/SMTP.Send",
+    },
+}
+
+CONF_DIR = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config")), "mail-oauth2")
+RUN_DIR = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "mail-oauth2")
+KEYRING_SERVICE = "mail-oauth2"
+
+
+def die(msg, code=1):
+    print(f"mail-oauth2: {msg}", file=sys.stderr)
+    sys.exit(code)
+
+
+# --- config ----------------------------------------------------------------
+
+def conf_path(name):
+    return os.path.join(CONF_DIR, f"{name}.conf")
+
+
+def load_conf(name):
+    path = conf_path(name)
+    if not os.path.exists(path):
+        die(f"{path} not found (needs at least provider=microsoft)")
+    conf = {}
+    with open(path) as fh:
+        for line in fh:
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                k, v = line.split("=", 1)
+                conf[k.strip()] = v.strip()
+    prov = PROVIDERS.get(conf.get("provider", ""))
+    if not prov:
+        die(f"{path}: provider must be one of {', '.join(PROVIDERS)}")
+    merged = dict(prov)
+    merged.update({k: v for k, v in conf.items() if v})
+    for k in ("authorize", "token"):
+        merged[k] = merged[k].format(tenant=merged["tenant"])
+    return merged
+
+
+def set_conf_value(name, key, value):
+    """Rewrite one key in NAME.conf in place, appending it if absent."""
+    path = conf_path(name)
+    with open(path) as fh:
+        lines = fh.readlines()
+    out, done = [], False
+    for line in lines:
+        if line.split("=", 1)[0].strip() == key and not line.lstrip().startswith("#"):
+            out.append(f"{key}={value}\n")
+            done = True
+        else:
+            out.append(line)
+    if not done:
+        out.append(f"{key}={value}\n")
+    tmp = path + ".tmp"
+    with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as fh:
+        fh.writelines(out)
+    os.replace(tmp, path)
+
+
+# --- keyring ---------------------------------------------------------------
+
+def keyring_get(name):
+    r = subprocess.run(
+        ["secret-tool", "lookup", "service", KEYRING_SERVICE, "account", name, "kind", "refresh"],
+        capture_output=True, text=True)
+    return r.stdout.strip() if r.returncode == 0 else ""
+
+
+def keyring_set(name, token):
+    r = subprocess.run(
+        ["secret-tool", "store", f"--label=mail-oauth2 refresh token ({name})",
+         "service", KEYRING_SERVICE, "account", name, "kind", "refresh"],
+        input=token, text=True, capture_output=True)
+    if r.returncode != 0:
+        die(f"secret-tool store failed: {r.stderr.strip()} (is the login keyring unlocked?)")
+
+
+# --- token endpoint --------------------------------------------------------
+
+def post_token(conf, fields):
+    fields = dict(fields, client_id=conf["client_id"])
+    data = urllib.parse.urlencode(fields).encode()
+    req = urllib.request.Request(conf["token"], data=data,
+                                 headers={"Content-Type": "application/x-www-form-urlencoded"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            return json.load(resp)
+    except urllib.error.HTTPError as e:
+        try:
+            body = json.load(e)
+            detail = f"{body.get('error')}: {body.get('error_description', '').splitlines()[0]}"
+        except Exception:
+            detail = str(e)
+        die(f"token request failed: {detail}")
+    except urllib.error.URLError as e:
+        die(f"token request failed: {e.reason}", code=75)
+
+
+def save_access(name, tok):
+    os.makedirs(RUN_DIR, mode=0o700, exist_ok=True)
+    path = os.path.join(RUN_DIR, f"{name}.json")
+    tmp = path + ".tmp"
+    with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as fh:
+        json.dump({"access_token": tok["access_token"],
+                   "expires_at": time.time() + int(tok.get("expires_in", 3600))}, fh)
+    os.replace(tmp, path)
+
+
+def cached_access(name):
+    try:
+        with open(os.path.join(RUN_DIR, f"{name}.json")) as fh:
+            c = json.load(fh)
+        if c["expires_at"] - time.time() > 300:  # five minutes of headroom
+            return c["access_token"]
+    except (OSError, ValueError, KeyError):
+        pass
+    return None
+
+
+def access_token(name):
+    conf = load_conf(name)
+    tok = cached_access(name)
+    if tok:
+        return tok
+    # Serialize refreshes: mbsync and msmtp can ask at the same moment, and with
+    # rotating refresh tokens the loser of a race would present a spent one.
+    os.makedirs(RUN_DIR, mode=0o700, exist_ok=True)
+    with open(os.path.join(RUN_DIR, f"{name}.lock"), "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        tok = cached_access(name)  # someone else may have refreshed meanwhile
+        if tok:
+            return tok
+        refresh = keyring_get(name)
+        if not refresh:
+            die(f"no refresh token in the keyring for '{name}'; run: mail-oauth2 --authorize {name}")
+        resp = post_token(conf, {"grant_type": "refresh_token", "refresh_token": refresh,
+                                 "scope": conf["scope"]})
+        if resp.get("refresh_token") and resp["refresh_token"] != refresh:
+            keyring_set(name, resp["refresh_token"])
+        save_access(name, resp)
+        return resp["access_token"]
+
+
+# --- authorize -------------------------------------------------------------
+
+def jwt_claims(token):
+    try:
+        payload = token.split(".")[1]
+        payload += "=" * (-len(payload) % 4)
+        return json.loads(base64.urlsafe_b64decode(payload))
+    except Exception:
+        return {}
+
+
+class _V6Server(http.server.HTTPServer):
+    # Dual-stack: Chrome may resolve "localhost" to ::1 or 127.0.0.1.
+    address_family = socket.AF_INET6
+
+    def server_bind(self):
+        self.socket.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
+        super().server_bind()
+
+
+def open_browser(url, browser):
+    cmd = browser or os.environ.get("MAIL_OAUTH2_BROWSER") or shutil.which("google-chrome") or "xdg-open"
+    try:
+        subprocess.Popen([cmd, url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         start_new_session=True)
+        return True
+    except OSError:
+        return False
+
+
+def authorize(name, browser, timeout):
+    conf = load_conf(name)
+    verifier = secrets.token_urlsafe(64)
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+    state = secrets.token_urlsafe(24)
+    result = {}
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            if "code" not in q and "error" not in q:
+                self.send_response(404)
+                self.end_headers()
+                return
+            result.update({k: v[0] for k, v in q.items()})
+            ok = "code" in q and q.get("state", [""])[0] == state
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.end_headers()
+            self.wfile.write(("Authorized. You can close this tab.\n" if ok else
+                              f"Authorization failed: {result.get('error_description', result.get('error', 'state mismatch'))}\n").encode())
+
+        def log_message(self, *a):
+            pass
+
+    srv = _V6Server(("::", 0), Handler)
+    srv.timeout = timeout
+    redirect = f"http://localhost:{srv.server_address[1]}/"
+    params = {
+        "client_id": conf["client_id"], "response_type": "code", "redirect_uri": redirect,
+        "response_mode": "query", "scope": conf["scope"], "state": state,
+        "code_challenge": challenge, "code_challenge_method": "S256",
+        "prompt": "select_account",
+    }
+    if conf.get("email"):
+        params["login_hint"] = conf["email"]
+    url = conf["authorize"] + "?" + urllib.parse.urlencode(params)
+    opened = open_browser(url, browser)
+    print(("Opened the sign-in page in the browser." if opened else "Open this URL in a browser:")
+          + f"\nIf nothing appeared, open it by hand:\n\n{url}\n\nWaiting up to {timeout}s for consent...",
+          file=sys.stderr)
+
+    deadline = time.time() + timeout
+    while not result and time.time() < deadline:
+        srv.handle_request()
+    srv.server_close()
+    if not result:
+        die("timed out waiting for the browser redirect")
+    if result.get("state") != state:
+        die("state mismatch in redirect; not trusting it")
+    if "code" not in result:
+        die(f"authorization refused: {result.get('error')}: {result.get('error_description', '')}")
+
+    tok = post_token(conf, {"grant_type": "authorization_code", "code": result["code"],
+                            "redirect_uri": redirect, "code_verifier": verifier,
+                            "scope": conf["scope"]})
+    if not tok.get("refresh_token"):
+        die("token response had no refresh_token (offline_access not granted?)")
+    keyring_set(name, tok["refresh_token"])
+    save_access(name, tok)
+
+    claims = jwt_claims(tok.get("id_token", ""))
+    email = claims.get("email") or claims.get("preferred_username") or ""
+    if email and email.lower() != conf.get("email", "").lower():
+        set_conf_value(name, "email", email)
+    print(f"Stored refresh token for '{name}' in the login keyring"
+          + (f"; account {email}." if email else "."), file=sys.stderr)
+    if not (email or conf.get("email")):
+        print(f"Could not read the address from the sign-in; set email= in {conf_path(name)}",
+              file=sys.stderr)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("name", help="account name, i.e. ~/.config/mail-oauth2/NAME.conf")
+    g = ap.add_mutually_exclusive_group()
+    g.add_argument("--authorize", action="store_true", help="run the browser consent flow")
+    g.add_argument("--email", action="store_true", help="print the configured address")
+    ap.add_argument("--browser", help="browser command for --authorize (default: google-chrome, else xdg-open)")
+    ap.add_argument("--timeout", type=int, default=300, help="seconds to wait for consent (default 300)")
+    args = ap.parse_args()
+
+    if args.authorize:
+        authorize(args.name, args.browser, args.timeout)
+    elif args.email:
+        email = load_conf(args.name).get("email", "")
+        if not email:
+            die(f"email= is empty in {conf_path(args.name)}; run: mail-oauth2 --authorize {args.name}")
+        print(email)
+    else:
+        print(access_token(args.name))
+
+
+if __name__ == "__main__":
+    main()

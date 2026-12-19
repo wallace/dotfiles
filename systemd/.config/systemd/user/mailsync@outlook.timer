@@ -1,0 +1,12 @@
+# Outlook.com full sweep (sent, drafts, archive). Running at least hourly also
+# keeps the Microsoft refresh token fresh -- it lapses after 90 days unused.
+[Unit]
+Description=Sync all Outlook.com channels hourly
+
+[Timer]
+OnCalendar=hourly
+Persistent=true
+RandomizedDelaySec=5min
+
+[Install]
+WantedBy=timers.target

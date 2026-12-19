@@ -232,13 +232,18 @@ set reverse_name                     # reply as whomever it was to
 set include                          # include message in replies
 set forward_quote                    # include message in forwards
 
-set editor = "vim"        # Use terminal Vim to compose email.
+set editor = "vim -c 'setlocal textwidth=0'"  # Terminal Vim; textwidth=0 stops the mail filetype hard-wrapping at 72.
 
 
 set from      = "jonathan.wallace@gmail.com"
 set sendmail  = "msmtp -a jonathanwallace"   # resolved on PATH, not a fixed prefix
 set sendmail_wait = 0
 unset record
+
+# Extra accounts that are kept out of this public file. The script prints
+# muttrc lines (mailboxes, From, per-account sendmail) and prints nothing when
+# the account is absent or not yet authorized, so this is a no-op elsewhere.
+source "{ test -x ~/.config/neomutt/outlook.muttrc.sh && ~/.config/neomutt/outlook.muttrc.sh; } || true |"
 
 # NOTE: everything below is dead, commented-out configuration inherited from
 # the original macOS setup -- direct-IMAP settings that the mbsync + notmuch

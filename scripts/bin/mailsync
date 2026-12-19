@@ -27,6 +27,16 @@ if ! flock -w 600 9; then
     exit 75  # EX_TEMPFAIL
 fi
 
+# OAuth2 accounts (outlook in .mbsyncrc) authenticate with the XOAUTH2 SASL
+# plugin, which Homebrew's cyrus-sasl does not ship; it is built separately into
+# ~/.local/lib/sasl2. SASL_PATH replaces the plugin search path rather than
+# adding to it, so brew's own plugin directory (PLAIN, LOGIN, ...) is listed
+# first, found relative to whichever mbsync is on PATH.
+if [[ -z "${SASL_PATH:-}" && -d "$HOME/.local/lib/sasl2" ]]; then
+    brew_sasl="$(dirname "$(dirname "$(command -v mbsync)")")/opt/cyrus-sasl/lib/sasl2"
+    export SASL_PATH="$brew_sasl:$HOME/.local/lib/sasl2"
+fi
+
 # `|| rc=$?` rather than a bare call: under `set -e` a non-zero mbsync would
 # abort the script and skip indexing entirely. That is the wrong failure mode.
 # A sync that dies partway -- dropped network, Ctrl-C, or the per-mailbox lock
