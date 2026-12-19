@@ -333,18 +333,23 @@ up first — see [step 10](#10-remote-access-optional-and-last).
 
 For native Windows usage (not WSL), you can use the git configuration directly.
 
-Run these commands in PowerShell:
+Run these in a **normal (not elevated)** PowerShell — `cd ~` first if it opened
+in `C:\windows\system32`:
 
 ```
-# Install Git for Windows if not already installed
-winget install Git.Git
+# Install Git first: gh's login step configures Git and fails without it
+# ("unable to find git executable in PATH")
+winget install --id Git.Git
+winget install --id GitHub.cli
 
-# Install GitHub CLI for credential handling
-winget install GitHub.cli
-gh auth login
+# Open a NEW PowerShell window so git and gh are on PATH, then:
+gh auth login      # GitHub.com, web browser, HTTPS, "Set up gh as your Git credential helper"
+gh auth setup-git  # re-run if gh auth login ran before Git was installed
 
-# Navigate to the dotfiles directory
-cd path\to\dotfiles
+# Clone into your home folder
+cd ~
+gh repo clone wallace/dotfiles
+cd dotfiles
 
 # Copy git config to user home directory
 # Remove existing files if they exist (handles symlinks/junctions)
@@ -356,6 +361,24 @@ Copy-Item .\git\.gitconfig-windows $env:USERPROFILE\.gitconfig-windows
 # Create vim backup directory
 New-Item -ItemType Directory -Force -Path $env:USERPROFILE\.vim-tmp
 ```
+
+If winget fails with **exit code 1618** ("Another installation is already in
+progress"), Windows Installer is busy — usually Windows Update or a background
+app update. `Get-Process msiexec` showing more than one process confirms it.
+Wait, or restart Windows to clear a stuck install. To skip Windows Installer
+entirely, use the portable zip or Scoop:
+
+```
+winget install --id GitHub.cli --installer-type zip
+# or
+irm get.scoop.sh | iex
+scoop install gh git
+```
+
+gh's default login uses an expiring token that it refreshes; Git only picks up
+the refreshed token if gh is its credential helper, so don't skip
+`gh auth setup-git` or HTTPS pulls start failing within hours. (Once the git
+config below is copied in, `.gitconfig-windows` sets the same helper.)
 
 Optional tools:
 
@@ -397,6 +420,23 @@ powershell -ExecutionPolicy Bypass -File .\windows\Set-MouseScrollDirection.ps1 
 
 Switch the mouse off and on (or sign out and back in) afterwards. A Magic Mouse
 needs Apple's Boot Camp driver or Magic Utilities before it scrolls at all.
+
+One-click Remote Desktop to a Linux box (e.g. GNOME Remote Desktop over
+Tailscale): [windows/New-RdpShortcut.ps1](windows/New-RdpShortcut.ps1) writes a
+`.rdp` file to the Desktop and saves the login in Credential Manager, so
+double-clicking connects with no prompts. Run it in a **normal** PowerShell as
+the user who will use the shortcut (saved credentials are per Windows user):
+
+```
+powershell -ExecutionPolicy Bypass -File .\windows\New-RdpShortcut.ps1 -ComputerName <host-or-100.x-ip> -Name <label>
+# Forget the saved login
+cmdkey /delete:TERMSRV/<host-or-100.x-ip>
+```
+
+For GNOME Remote Desktop the login is the one set with
+`grdctl rdp set-credentials`, not the Linux account password. On first connect,
+tick "Don't ask me again for connections to this computer" at the certificate
+warning.
 
 #### All Platforms
 
