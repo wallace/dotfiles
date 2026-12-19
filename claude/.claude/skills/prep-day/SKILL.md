@@ -1,6 +1,6 @@
 ---
 name: prep-day
-description: PCARD-style morning prep for Jonathan's Obsidian vault — pulls today's calendar into the daily note, sweeps and rolls forward open tasks from past dailies with ➡️ urgency arrows, digests untriaged voice-transcript summaries into candidate todos, and preps talking points for today's meetings. Use when the user says "prep my day", "/prep-day", "morning prep", or "run my morning routine".
+description: PCARD-style morning prep for Jonathan's Obsidian vault — pulls today's calendar into the daily note, sweeps and rolls forward open tasks from past dailies with ➡️ urgency arrows, digests untriaged voice-transcript summaries and recent Signal/iPhone messages (when available) into candidate todos, and preps talking points for today's meetings. Use when the user says "prep my day", "/prep-day", "morning prep", or "run my morning routine".
 ---
 
 # Prep My Day
@@ -143,12 +143,46 @@ processed — regardless of whether items were promoted — set `status: triaged
 in its frontmatter and move both notes (raw, Summary) to
 `Transcripts/Reviewed/`.
 
+## Step 3b — Message scan (Signal + iPhone via Tether, if available)
+
+Signal (signal-cli) and Tether (iPhone messages over Bluetooth) both run on
+phoenix only. On any other host, or if a source isn't running, skip it with a
+one-line note and keep going: never block on it.
+
+Run the bundled script (read-only: it never sends, marks read or restarts
+anything):
+`python3 <skill-dir>/scripts/messages-recent.py <HOURS>`
+
+`<HOURS>` = hours since 00:00 of the previous daily note's date, capped at 72
+(so a Monday run covers the weekend). On a same-day re-run, use hours since
+the last run's scan (look for the `### 💬 Message candidates` section's
+timestamp) so nothing is digested twice. The script prints a Signal section
+(via `sig-recv`, configured contacts only) and a Tether section grouped by
+conversation; a source it can't reach prints `_(unavailable: …)_`. If Tether
+reports not answering, mention the suggested `systemctl --user restart
+tetherd` fix in the summary; don't run it yourself.
+
+Pull out only real asks and commitments: something someone asked Jonathan
+to do, something he said he'd do ("I'll…", "will do"), dates/plans that need
+a calendar entry, and unanswered questions to him. Ignore chit-chat,
+reactions, shortcodes/newsletters, and anything that looks like spam or
+phishing (flag phishing in one line instead). Already-answered asks (a later
+`Me:` reply settles them) aren't candidates. Collect them as candidates
+`m1, m2…` with sender and source, e.g. `m1 Grab neighbor's keys and let the
+dog out (Tether · <name>, Sat 10:20)`. Don't write them into the note before
+Step 6. Never quote message text into the vault beyond a short
+paraphrase. Promoted items land under `### 🆕 New Tasks` as
+`- [ ] <text> #personal (from <Signal|iMessage> · <name>, <date>)`.
+
+Messages from people on today's schedule also feed Step 4.
+
 ## Step 4 — Meeting prep
 
 For each meeting on today's schedule with identifiable people, gather:
 - open tasks anywhere in the vault mentioning them (grep name and `#tag`)
 - mentions in the last 14 days of daily notes
 - topics/commitments from their recent `Transcripts/Reviewed` + Inbox summaries
+- anything from them in the Step 3b message scan
 
 Write 2–4 bullet talking points nested under that event in the Schedule section.
 Include open loops ("you owe them X", "they owed you Y since [[date]]"). No
@@ -164,8 +198,10 @@ End with one compact message:
    - `➡️➡️➡️`+ : escalate "N days old — do it today or drop it."
 3. **Transcript candidates** — numbered list grouped by meeting, with proposed
    `#project/` tag for each.
-4. Ask for decisions in shorthand, e.g.: "reply like: `keep 1,4 · drop 2,7 ·
-   bump rest · promote t1,t3`". Default if unspecified: tasks stay rolled
+4. **Message candidates** — numbered `m1…`, grouped by source (Signal /
+   iMessage), plus one line for any unavailable source or flagged phishing.
+5. Ask for decisions in shorthand, e.g.: "reply like: `keep 1,4 · drop 2,7 ·
+   bump rest · promote t1,t3,m2`". Default if unspecified: tasks stay rolled
    (keep), candidates are NOT promoted (summaries still get triaged/filed).
 
 ## Step 6 — Apply decisions
@@ -178,7 +214,7 @@ End with one compact message:
 - **drop** → change to `- [-]` (cancelled) in today's note. Never hard-delete.
 - File all processed transcript pairs to Reviewed as described in Step 3.
 - Close with a 3-line summary: tasks kept/dropped, transcripts filed and
-  remaining in inbox, first meeting time.
+  remaining in inbox, messages scanned (sources + window), first meeting time.
 
 ## Autonomous mode (headless — `prep-day` CLI launcher)
 
@@ -192,15 +228,23 @@ questions), skip the Step 5/6 dialogue entirely:
 - Write transcript candidates under `### 📥 Transcript candidates (promote
   into New Tasks or delete)` as unchecked tasks with source links, then file
   the processed summaries to Reviewed as usual (wikilinks keep working).
+- Write message candidates under `### 💬 Message candidates (scanned
+  <YYYY-MM-DD HH:MM>, last <N>h; promote or delete)` as unchecked tasks
+  with sender/source, right after the transcript candidates. Unavailable
+  sources get one `_(… unavailable)_` line there.
 - Never cancel/drop anything on your own initiative.
 - If the calendar MCP is unavailable (common headless), rely on the ICS
   script alone and note the gap in the schedule.
 - End with a concise stdout summary: tasks rolled (+escalations), candidates
-  written, transcripts filed/remaining, first meeting.
+  written, transcripts filed/remaining, message sources scanned, first
+  meeting.
 
 ## Guardrails
 
 - Batch file edits; don't narrate every one.
+- Never send, reply to or mark read any Signal or iPhone message during
+  prep; reading only. Keep message text out of the vault except short
+  paraphrased candidates.
 - Never modify transcript content (raw note, or the Summary body) — only Summary frontmatter status.
 - Never touch `02-Daily-Notes/2025` and earlier.
 - If anything in a swept file looks like data corruption or an interrupted prior
