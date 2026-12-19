@@ -40,8 +40,11 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-$cred = Get-Credential -Message "RDP login for $ComputerName"
-if (-not $cred) { throw 'No credentials entered.' }
+# Prompt in the console: Get-Credential's pop-up can hang or open off-screen.
+$user = Read-Host "RDP username for $ComputerName"
+if (-not $user) { throw 'No username entered.' }
+$secure = Read-Host "RDP password for $ComputerName" -AsSecureString
+$cred = [pscredential]::new($user, $secure)
 
 $pass = $cred.GetNetworkCredential().Password
 cmdkey "/generic:TERMSRV/$ComputerName" "/user:$($cred.UserName)" "/pass:$pass" | Out-Null
