@@ -362,19 +362,6 @@ Copy-Item .\git\.gitconfig-windows $env:USERPROFILE\.gitconfig-windows
 New-Item -ItemType Directory -Force -Path $env:USERPROFILE\.vim-tmp
 ```
 
-If winget fails with **exit code 1618** ("Another installation is already in
-progress"), Windows Installer is busy — usually Windows Update or a background
-app update. `Get-Process msiexec` showing more than one process confirms it.
-Wait, or restart Windows to clear a stuck install. To skip Windows Installer
-entirely, use the portable zip or Scoop:
-
-```
-winget install --id GitHub.cli --installer-type zip
-# or
-irm get.scoop.sh | iex
-scoop install gh git
-```
-
 gh's default login uses an expiring token that it refreshes; Git only picks up
 the refreshed token if gh is its credential helper, so don't skip
 `gh auth setup-git` or HTTPS pulls start failing within hours. (Once the git
