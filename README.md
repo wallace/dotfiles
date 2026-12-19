@@ -409,16 +409,23 @@ Switch the mouse off and on (or sign out and back in) afterwards. A Magic Mouse
 needs Apple's Boot Camp driver or Magic Utilities before it scrolls at all.
 
 One-click Remote Desktop to a Linux box (e.g. GNOME Remote Desktop over
-Tailscale): [windows/New-RdpShortcut.ps1](windows/New-RdpShortcut.ps1) writes a
-`.rdp` file to the Desktop and saves the login in Credential Manager, so
-double-clicking connects with no prompts. Run it in a **normal** PowerShell as
-the user who will use the shortcut (saved credentials are per Windows user):
+Tailscale): [windows/New-RdpShortcut.ps1](windows/New-RdpShortcut.ps1) puts a
+shortcut on the Desktop that runs `mstsc /v:<host>`, and saves the login in
+Credential Manager, so double-clicking connects with no prompts. Run it in a
+**normal** PowerShell as the user who will use the shortcut (saved credentials
+are per Windows user):
 
 ```
 powershell -ExecutionPolicy Bypass -File .\windows\New-RdpShortcut.ps1 -ComputerName <host-or-100.x-ip> -Name <label>
 # Forget the saved login
 cmdkey /delete:TERMSRV/<host-or-100.x-ip>
 ```
+
+It makes a `.lnk`, not a `.rdp` file, because since the April 2026 security
+update Windows shows a "Caution: Unknown remote connection" dialog every time
+an unsigned `.rdp` file is opened. Settings such as clipboard and audio come
+from Remote Desktop Connection's defaults: change them under **Show Options**
+and click **Save**.
 
 For GNOME Remote Desktop the login is the one set with
 `grdctl rdp set-credentials`, not the Linux account password. On first connect,
