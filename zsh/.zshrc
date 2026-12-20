@@ -131,7 +131,7 @@ fi
 export EDITOR=nvim
 
 # Aliases
-if (( IS_MACOS )); then
+if (( IS_MACOS )) && [[ -x /Applications/Tailscale.app/Contents/MacOS/Tailscale ]]; then
     alias tailscale="/Applications/Tailscale.app/Contents/MacOS/Tailscale"
 fi
 
