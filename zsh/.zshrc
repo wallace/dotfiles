@@ -131,7 +131,7 @@ fi
 export EDITOR=nvim
 
 # Aliases
-if (( IS_MACOS )); then
+if (( IS_MACOS )) && [[ -x /Applications/Tailscale.app/Contents/MacOS/Tailscale ]]; then
     alias tailscale="/Applications/Tailscale.app/Contents/MacOS/Tailscale"
 fi
 
@@ -243,7 +243,17 @@ export VOICE_PIPELINE_PYTHON="$HOME/.venvs/voice-pipeline/bin/python"
 # Restore-all (undo the lean defaults): copy back the newest backups -
 #   ~/.copilot/mcp-config.json.bak.*  and  ~/.copilot/settings.json.bak.*
 alias copilot='copilot --disable-builtin-mcps'
-alias claude='claude --settings ~/.claude/automode.json'  # autoMode context lives in an untracked file (ignored in settings.local.json)
+# autoMode context lives in an untracked file (ignored in settings.local.json).
+# Only pass --settings when it exists: on a fresh machine the file is absent and
+# `claude --settings <missing file>` refuses to start.
+unalias claude 2>/dev/null
+claude() {
+  if [[ -f ~/.claude/automode.json ]]; then
+    command claude --settings ~/.claude/automode.json "$@"
+  else
+    command claude "$@"
+  fi
+}
 alias weechat='PYTHONHOME=/usr weechat'  # system python plugin; brew python3 on PATH hijacks its sys.path
 [ -x /usr/bin/gsettings ] && alias gsettings='/usr/bin/gsettings'  # brew glib's gsettings has no dconf backend; writes a keyfile GNOME never reads
 # chat: go to the running WeeChat if any tmux pane has it; otherwise start it in
