@@ -24,4 +24,13 @@
 notmuch tag +inbox -- folder:INBOX and not tag:inbox
 
 # -inbox for anything tagged that has left the folder
-notmuch tag -inbox -- tag:inbox and not folder:INBOX
+notmuch tag -inbox -- tag:inbox and not folder:INBOX and not folder:outlook/INBOX
+
+# Outlook.com lives in its own subtree (see .mbsyncrc), so `folder:` already
+# keeps it out of the Gmail-only queries above and in .muttrc. Tag it too, so a
+# query can say tag:outlook without knowing the layout, and give its inbox the
+# same inbox semantics. Unlike Gmail, Outlook has no copy-in-All-Mail, so a
+# message leaving outlook/INBOX really has moved and the second line is plain
+# bookkeeping.
+notmuch tag +outlook -- path:outlook/** and not tag:outlook
+notmuch tag +inbox -- folder:outlook/INBOX and not tag:inbox

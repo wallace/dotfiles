@@ -29,7 +29,7 @@ REVIEWED="$INBOX/../Reviewed"
 
 DRY=0
 SINCE=""
-ARGS=(--clean-transcript)
+ARGS=()
 expect_since=0
 for a in "$@"; do
   if [[ $expect_since -eq 1 ]]; then
@@ -93,19 +93,42 @@ if [[ -n "${UNTRANSCRIBED_DIR:-}" && -d "$UNTRANSCRIBED_DIR" ]]; then
           mv "$a" "$VOICE_PIPELINE_AUDIO_ARCHIVE/"
           echo "audio: archived $(basename "$a") -> vault"
         fi
+        rm -f "$UNTRANSCRIBED_DIR/$s.speakers"   # its count has been used
       fi
     done < <(find "$UNTRANSCRIBED_DIR" -maxdepth 1 -type f \
                \( -iname "*.mp3" -o -iname "*.m4a" -o -iname "*.wav" \) \
                -mmin +1 -print0 2>/dev/null)
+
+    # Sweep counts left without a recording: audio gone from untranscribed/
+    # and its transcript already in the vault (e.g. archived before this
+    # cleanup existed). A count whose audio is still here is kept: it's queued.
+    while IFS= read -r -d '' c; do
+      s="$(basename "$c" .speakers)"
+      queued=0
+      for ext in mp3 m4a wav MP3 M4A WAV; do
+        [[ -e "$UNTRANSCRIBED_DIR/$s.$ext" ]] && queued=1
+      done
+      (( queued )) && continue
+      if [[ -e "$INBOX/$s.md" || -e "$INBOX/../$s.md" || -e "$REVIEWED/$s.md" ]]; then
+        rm -f "$c"
+        echo "speakers: removed leftover $(basename "$c") (already transcribed)"
+      fi
+    done < <(find "$UNTRANSCRIBED_DIR" -maxdepth 1 -type f -name "*.speakers" -print0 2>/dev/null)
   fi
 
   # Delivery watchdog: audio >30 min old with no transcript beside it, in the
-  # Inbox, or in the archive means MacWhisper isn't transcribing - warn loudly
+  # Inbox, or in the archive means the transcriber (whisper-inbox; MacWhisper on
+  # the old Mac) isn't keeping up - warn loudly
   # (the old REST delivery once failed silently for three weeks).
   stale=0
   while IFS= read -r -d '' a; do
     s="$(basename "$a")"
     s="${s%.*}"
+    # No <stem>.speakers yet = waiting on purpose for its speaker count, not
+    # stuck. With one, time the wait from when the count was set: re-queued
+    # audio (retranscribe) keeps its original, months-old mtime.
+    [[ -e "$UNTRANSCRIBED_DIR/$s.speakers" ]] || continue
+    [[ -n "$(find "$UNTRANSCRIBED_DIR/$s.speakers" -mmin +30 2>/dev/null)" ]] || continue
     if [[ ! -e "$UNTRANSCRIBED_DIR/$s.md" && ! -e "$INBOX/$s.md"
           && ! -e "$INBOX/../$s.md" && ! -e "$REVIEWED/$s.md" ]]; then
       echo "WARN: '$s' has audio >30 min old but no transcript anywhere"
@@ -115,7 +138,7 @@ if [[ -n "${UNTRANSCRIBED_DIR:-}" && -d "$UNTRANSCRIBED_DIR" ]]; then
              \( -iname "*.mp3" -o -iname "*.m4a" -o -iname "*.wav" \) \
              -mmin +30 -print0 2>/dev/null)
   if (( stale > 0 )); then
-    echo "WARN: $stale file(s) may be stuck - check MacWhisper (running? watch folder? export format enabled?)"
+    echo "WARN: $stale file(s) may be stuck - check the transcriber (phoenix: journalctl --user -u voice-pipeline; whisper-inbox --dry-run)"
     echo
   fi
 fi

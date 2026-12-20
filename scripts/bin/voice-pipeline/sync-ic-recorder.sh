@@ -44,7 +44,7 @@ source "$(dirname "$0")/dropbox-base.sh"
 resolve_dropbox_base || exit 3
 
 DEST="$DROPBOX_BASE/voice-memos/untranscribed"
-LOG="$HOME/Library/Logs/voice-pipeline.log"
+LOG="${VOICE_PIPELINE_LOG:-$HOME/.local/state/voice-pipeline/voice-pipeline.log}"
 
 # Obsidian vault inbox — used to short-circuit re-syncing audio whose
 # transcript is already in the vault. Set OBSIDIAN_INBOX=/dev/null/disable

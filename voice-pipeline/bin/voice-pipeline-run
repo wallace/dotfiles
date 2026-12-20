@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Scheduled entry point on Linux (systemd voice-pipeline.timer):
+# transcribe new audio (whisper-inbox), then summarize it (voice-inbox).
+# flock means an overlapping timer tick exits instead of competing for the GPU.
+set -uo pipefail
+CONF="$HOME/.config/voice-pipeline/env"
+if [[ -f "$CONF" ]]; then set -a; source "$CONF"; set +a; fi
+export PATH="$HOME/bin:$HOME/.local/bin:/home/linuxbrew/.linuxbrew/bin:/usr/bin:/bin:$PATH"
+
+LOCK="${XDG_RUNTIME_DIR:-/tmp}/voice-pipeline.lock"
+exec 9>"$LOCK"
+flock -n 9 || { echo "voice-pipeline-run: previous run still going, skipping"; exit 0; }
+
+echo "=== voice-pipeline-run $(date '+%Y-%m-%d %H:%M:%S %Z') ==="
+rc=0
+whisper-inbox || { echo "whisper-inbox exited non-zero - continuing to voice-inbox"; rc=1; }
+voice-inbox   || { echo "voice-inbox exited non-zero"; rc=1; }
+echo "=== voice-pipeline-run done (rc=$rc) ==="
+exit "$rc"

@@ -249,7 +249,7 @@ Run Stage 1 against a real Inbox file with `--no-llm`. This needs no Ollama and 
 parsing + name mapping work.
 
 ```bash
-voice-transcript "$VAULT_INBOX/260512_1007.md" --no-llm --clean-transcript
+voice-transcript "$VAULT_INBOX/260512_1007.md" --no-llm
 ```
 
 Expected (counts will vary by file; the default two-pass grouping splits unlabelled
@@ -257,10 +257,10 @@ runs aggressively, so expect more turns than the old single-pass numbers):
 
 ```
 [stage1] 869 segments -> ~80 turns (~55 unlabelled), recorded=2026-05-12 10:07:00
-[write] .../Transcripts/Inbox/260512_1007 - Clean.md
+[write] .../Transcripts/Inbox/260512_1007 - Summary.md
 ```
 
-**Checkpoint:** the run prints `[stage1]` then `[write]`; the Clean file shows real
+**Checkpoint:** the run prints `[stage1]` then `[write]`; the Summary note's transcript shows real
 names with `#handle` tags where the roster knows them, `Unlabeled` elsewhere.
 
 ---
@@ -268,7 +268,7 @@ names with `#handle` tags where the roster knows them, `Unlabeled` elsewhere.
 ## 7. Full run — two-pass (default)
 
 ```bash
-voice-transcript "$VAULT_INBOX/260512_1007.md" --clean-transcript
+voice-transcript "$VAULT_INBOX/260512_1007.md"
 ```
 
 Pass 1 streams one verdict per unlabelled chunk (this is the slow part — one small
@@ -283,18 +283,17 @@ then pass 2 writes the summary:
 [pass1] identified N chunk(s)
 [pass1] ~60 turns after merge; inferred: {'Jonathan': 4, 'Robbie': 3, ...}; still unlabelled: M
 [write] .../Transcripts/Inbox/260512_1007 - Summary.md
-[write] .../Transcripts/Inbox/260512_1007 - Clean.md
 ```
 
-Inferred names appear as `Name #tag (inferred)` in the Clean transcript. Tuning knobs
+Inferred names appear as `Name #tag (inferred)` in the Summary note's transcript. Tuning knobs
 in `config.yaml`: `split_gap` (default 8 s), `max_unlabelled_segs` (12),
 `id_max_tokens` (120), `max_tokens` (4096).
 
 **A/B against single-pass** (old one-shot behaviour) whenever you want to re-evaluate:
 
 ```bash
-voice-transcript "$VAULT_INBOX/260512_1007.md" --clean-transcript --single-pass --suffix " (A)"
-voice-transcript "$VAULT_INBOX/260512_1007.md" --clean-transcript --suffix " (B)"
+voice-transcript "$VAULT_INBOX/260512_1007.md" --single-pass --suffix " (A)"
+voice-transcript "$VAULT_INBOX/260512_1007.md" --suffix " (B)"
 ```
 
 **Checkpoint:** both files exist; `[pass1]` shows names spread across multiple people
@@ -381,8 +380,8 @@ Done: 7 succeeded, 0 failed.
 And on a second run: `Inbox clean: nothing to process.`
 
 **Checkpoint:** dry-run lists exactly the transcripts you expect (no generated files);
-a real run ends `... 0 failed`, and every transcript has its `- Summary.md` /
-`- Clean.md` beside it, ready for triage (Step 9).
+a real run ends `... 0 failed`, and every transcript has its `- Summary.md`
+beside it, ready for triage (Step 9).
 
 > **Note — optional hands-off mode**
 > A Hammerspoon watcher (`voice-transcript-watcher.lua`) exists that auto-processes
@@ -513,6 +512,49 @@ To pause automation: `launchctl unload ~/Library/LaunchAgents/com.jonathanwallac
 **Checkpoint:** `launchctl list | grep teams-bridge` shows the label; after a load or
 the next interval, the `.out.log` has a `=== teams-bridge-run ... ===` banner and (once
 the backlog is cleared) `nothing new to export`.
+
+---
+
+## 12. Linux (phoenix) — WhisperX replaces MacWhisper
+
+The work Mac is gone; phoenix (RTX 4070 Super, 12 GB) now runs everything. The
+Inbox format and everything downstream are unchanged — only the front end differs:
+
+| Mac | phoenix |
+|---|---|
+| MacWhisper watch folder | `whisper-inbox` (WhisperX large-v3 + pyannote diarization, CUDA) writes `<stem>.md` beside the audio in `untranscribed/` |
+| launchd `...teams-bridge.plist` | systemd user `voice-pipeline.timer` (every 15 min) -> `voice-pipeline-run` = `whisper-inbox` then `voice-inbox` |
+| Ollama cask app, `qwen3:32b` | system Ollama service (`/usr/local/bin/ollama`), `qwen3:14b` via `~/.config/voice-pipeline/config.yaml` (`VOICE_PIPELINE_CONFIG`) |
+| `afplay` | `paplay` / `ffplay` (auto-detected by `transcript-speakers`) |
+| `teams-bridge` | n/a (reads MacWhisper's DB) |
+
+Install:
+
+```bash
+brew install ffmpeg uv
+uv venv --python 3.12 ~/.venvs/voice-pipeline
+VIRTUAL_ENV=~/.venvs/voice-pipeline uv pip install pyyaml whisperx
+curl -fsSL https://ollama.com/install.sh | sh && ollama pull qwen3:14b
+cd ~/dotfiles && stow voice-pipeline systemd
+# ~/.config/voice-pipeline/env additionally sets UNTRANSCRIBED_DIR,
+# VOICE_PIPELINE_AUDIO_ARCHIVE, VOICE_PIPELINE_CONFIG, WHISPER_MODEL, WHISPER_LANGUAGE.
+```
+
+Speaker labels need a Hugging Face token (read access) with the terms of
+`pyannote/speaker-diarization-community-1` (WhisperX's default diarization
+model) accepted, saved (mode 600) at
+`~/.config/voice-pipeline/hf_token`. Without it transcripts are unlabelled and
+pass 1 infers speakers from text alone.
+
+```bash
+whisper-inbox --dry-run          # what would be transcribed
+systemctl --user enable --now voice-pipeline.timer
+journalctl --user -u voice-pipeline -f
+```
+
+GPU note: whisper-inbox unloads Ollama models before transcribing so the two
+never share the 12 GB. `qwen3:14b` at 12k context runs ~80% on GPU (the desktop
+uses the rest); a 24 GB card would allow the Mac's `qwen3:32b` again.
 
 ---
 

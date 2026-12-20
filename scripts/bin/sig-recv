@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # Show Signal conversations from the local log.
-# Usage: sig-recv [CONTACT] [WINDOW] [-f]
+# Usage: sig-recv [CONTACT|GROUP] [WINDOW] [-f]      sig-recv --groups
 #   CONTACT: a name from ~/.config/sig/contacts (default: all configured contacts)
+#   GROUP:   a group:NAME from that file; shows the whole group chat
 #   WINDOW:  how far back to show, e.g. 30m, 6h, 2d, 1w, or "all" (default 1d)
 #   -f:      after showing the scrollback, keep watching and print new messages as they arrive
+#   --groups: list groups seen in the log with their IDs, for adding group: lines
 # With the signal-cli user service running, it writes all incoming messages to the log and
 # this just reads it (so sig-send works at the same time). Without the service, this
 # pulls pending messages itself (all senders are saved to the log).
@@ -11,16 +13,28 @@ set -euo pipefail
 source "$(dirname "$(readlink -f "$0")")/sig-common.sh"
 mkdir -p "$(dirname "$LOG")"; touch "$LOG"
 
-window=1d; follow=0; who=""
+window=1d; follow=0; who=""; group=""; groups=0
 for a in "$@"; do
   case $a in
     -f|--follow) follow=1 ;;
-    -h|--help) sed -n '2,9p' "$0"; echo "Contacts: $(list_contacts)"; exit 0 ;;
+    -h|--help) sed -n '2,11p' "$0"; echo "Contacts: $(list_contacts)"; echo "Groups: $(list_groups)"; exit 0 ;;
+    --groups) groups=1 ;;
     all|[0-9]*) window=$a ;;
-    *) is_contact "$a" || { echo "sig-recv: unknown contact '$a' (known: $(list_contacts))" >&2; exit 1; }
-       who=${a,,} ;;
+    *) if is_group "$a"; then group=${GROUP[${a,,}]}
+       elif is_contact "$a"; then who=${a,,}
+       else echo "sig-recv: unknown contact or group '$a' (contacts: $(list_contacts); groups: $(list_groups))" >&2; exit 1; fi ;;
   esac
 done
+
+if ((groups)); then
+  # Newest name per group ID (groups get renamed), with message count.
+  jq -R -n -r '[inputs | fromjson? | (.params // .) | .envelope | select(. != null)
+    | (.dataMessage // .syncMessage.sentMessage // empty) as $m | $m.groupInfo | select(.groupId != null)
+    | {id: .groupId, name: (.groupName // "")}]
+    | group_by(.id) | map({id: .[0].id, n: length, name: (map(.name) | map(select(. != "")) | last // "?")})
+    | sort_by(-.n) | .[] | "\(.name)\t\(.n) msgs\tgroup:NAME=\(.id)"' "$LOG" | column -t -s $'\t'
+  exit 0
+fi
 
 if [[ $window == all ]]; then cutoff=0
 elif [[ $window =~ ^([0-9]+)([mhdw]?)$ ]]; then
@@ -29,21 +43,32 @@ elif [[ $window =~ ^([0-9]+)([mhdw]?)$ ]]; then
   cutoff=$(( ($(date +%s) - n*s) * 1000 ))
 else echo "sig-recv: bad window '$window' (try 30m, 6h, 2d, 1w, all)" >&2; exit 1; fi
 
-if [[ -n $who ]]; then
+if [[ -n $group ]]; then
+  people=$(contacts_json); single=true
+elif [[ -n $who ]]; then
   people=$(jq -cn --arg n "${CONTACT[$who]}" --arg l "${who^^}" '{($n): $l}'); single=true
 else
   people=$(contacts_json); single=false
 fi
 
 # Lines are parsed one at a time (fromjson?) so a partial line can't break the view.
-# Group messages are skipped.
+# Group messages are skipped unless a group was asked for.
 DEFS='
 def att: (.attachments // []) | map("[attachment: \(.filename // .contentType // "file")]") | join(" ");
 def body: ([.message // empty, (att | select(length>0))] | join(" ")) as $b
           | if $b == "" then empty else $b end;
-def pad: . + ("        "[0:(([8 - length, 1] | max))]);'
+def pad: . + ("        "[0:(([8 - length, 1] | max))]);
+def gname($e): $p[$e.sourceNumber // ""] // ($e.sourceName // "" | split(" ") | .[0] | select(. != ""))
+               // $e.sourceNumber // "?";'
 FMT='fromjson? | (.params // .) | .envelope as $e | select($e != null)
-| if $e.dataMessage and $p[$e.sourceNumber // ""] and ($e.dataMessage.groupInfo == null) then
+| if $g != "" then
+    if $e.dataMessage.groupInfo.groupId == $g then
+      {ts: $e.timestamp, who: gname($e), text: ($e.dataMessage
+         | if .reaction then "reacted \(.reaction.emoji)" else body end)}
+    elif $e.syncMessage.sentMessage.groupInfo.groupId == $g then
+      {ts: $e.timestamp, who: "Me", text: ($e.syncMessage.sentMessage | body)}
+    else empty end
+  elif $e.dataMessage and $p[$e.sourceNumber // ""] and ($e.dataMessage.groupInfo == null) then
     {ts: $e.timestamp, who: $p[$e.sourceNumber], text: ($e.dataMessage
        | if .reaction then "reacted \(.reaction.emoji)" else body end)}
   elif $e.syncMessage.sentMessage.destinationNumber as $d | $d and $p[$d] then
@@ -52,7 +77,7 @@ FMT='fromjson? | (.params // .) | .envelope as $e | select($e != null)
   else empty end
 | select(.ts >= $cut)'
 PRINT='"\(.ts/1000 | strflocaltime("%a %b %d %H:%M"))  \(.who | pad) \(.text)"'
-JQARGS=(--argjson p "$people" --argjson single "$single")
+JQARGS=(--argjson p "$people" --argjson single "$single" --arg g "$group")
 
 daemon=0; [[ -S $SOCK ]] && daemon=1
 if ((!daemon)); then

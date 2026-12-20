@@ -2,7 +2,7 @@
 # `mailsync@gmail-inbox.service` syncs just the inbox and `mailsync@gmail.service`
 # syncs the whole group. Both timers below activate this one file.
 [Unit]
-Description=Sync Gmail channel %i to the local Maildir, then refresh notmuch
+Description=Sync mail channel %i to the local Maildir, then refresh notmuch
 Documentation=man:mbsync(1) man:notmuch(1)
 
 [Service]

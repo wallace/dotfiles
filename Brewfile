@@ -35,7 +35,12 @@ brew "git-lfs"
 # msmtp take the Gmail App Password from it too. That is the Linux login
 # keyring. The Mac equivalent is the system Keychain, which none of these
 # scripts speak.
-if OS.linux?
+#
+# Skipped under WSL: a WSL install is a dev shell on a Windows laptop, not a
+# mail/backup host. Detected from the kernel string, since `brew bundle` strips
+# WSL_DISTRO_NAME from the environment.
+wsl = OS.linux? && File.read("/proc/version").match?(/microsoft/i)
+if OS.linux? && !wsl
   # Mail: neomutt reads a local Maildir that isync (mbsync) fills from Gmail,
   # notmuch indexes, and msmtp sends through. w3m renders HTML mail via
   # ~/.mutt/mailcap; libsecret provides secret-tool, which holds the Gmail App

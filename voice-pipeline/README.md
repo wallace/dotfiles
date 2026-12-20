@@ -35,7 +35,7 @@ Full step-by-step with checkpoints lives in the vault note `SETUP.md`.
 
     voice-transcript /path/to/Inbox/260512_1007.md              # Stage 1 + 2
     voice-transcript /path/to/Inbox/260512_1007.md --no-llm     # deterministic only
-    voice-transcript /path/to/Inbox/260512_1007.md --clean-transcript
+    voice-transcript /path/to/Inbox/260512_1007.md
 
 The original transcript is never modified; output is `<stem> - Summary.md`.
 

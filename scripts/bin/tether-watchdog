@@ -1,0 +1,148 @@
+#!/usr/bin/env python3
+"""Restart tetherd when it is wedged in either of two known ways.
+
+1. Hung control socket. After some boots tetherd keeps running (MAP may even
+   keep receiving messages) but stops answering on its Unix socket, so
+   `tether status` fails with "Could not read the daemon's state" and the GUI
+   shows nothing. Restart when `tether status` fails or times out on
+   SOCKET_FAILS consecutive runs, once tetherd has been up for SETTLE_SECS.
+
+2. Orphaned MAP session:
+
+Tether 0.3.7 (zackb/tether) gives obexd's CreateSession 30s. Right after boot
+the first attempt often outlasts that; tetherd gives up, but obexd completes
+the OBEX CONNECT anyway and holds a MAP session tetherd never learns about.
+The iPhone serves one MAP session at a time, so every later attempt is refused
+(ECONNREFUSED), which tetherd logs as "map session failed (busy)" every ~5s,
+indefinitely. Messages never arrive. Restarting tetherd drops its D-Bus
+connection, obexd tears the orphan down, and the next attempt connects.
+
+Run every minute from tether-watchdog.timer. For (2) it restarts only when the
+newest MAP lines in the log are an unbroken run of "(busy)" that is still going and
+has lasted at least STREAK_SECS. Either way it restarts at most once per
+COOLDOWN_SECS so it can never put the daemon into a restart loop.
+"""
+import os
+import re
+import subprocess
+import sys
+import time
+from datetime import datetime
+
+LOG = os.path.expanduser("~/.local/state/tether/tetherd.log")
+STREAK_SECS = 120      # busy this long -> it is not going to clear itself
+FRESH_SECS = 30        # newest busy line must be this recent (still looping)
+GAP_SECS = 30          # retries are ~5s apart; a bigger gap breaks the run
+COOLDOWN_SECS = 600
+TAIL_BYTES = 256 * 1024
+SETTLE_SECS = 60       # don't probe a daemon that is still starting
+SOCKET_FAILS = 2       # consecutive failed probes (one per timer run)
+PROBE_TIMEOUT = 10
+RUNTIME = os.environ.get("XDG_RUNTIME_DIR", "/tmp")
+STAMP = os.path.join(RUNTIME, "tether-watchdog.last")
+FAILS = os.path.join(RUNTIME, "tether-watchdog.sockfails")
+
+LINE = re.compile(r"^\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\.\d+\] .*?map session")
+
+
+def map_lines():
+    with open(LOG, "rb") as f:
+        f.seek(0, os.SEEK_END)
+        f.seek(max(0, f.tell() - TAIL_BYTES))
+        text = f.read().decode("utf-8", "replace")
+    out = []
+    for line in text.splitlines():
+        m = LINE.match(line)
+        if m:
+            ts = datetime.strptime(m.group(1), "%Y-%m-%d %H:%M:%S").timestamp()
+            out.append((ts, "(busy)" in line))
+    return out
+
+
+def uptime_secs():
+    """Seconds tetherd has been active, or None if it is not running."""
+    out = subprocess.run(
+        ["systemctl", "--user", "show", "tetherd.service", "--value",
+         "-p", "ActiveState", "-p", "ActiveEnterTimestampMonotonic"],
+        capture_output=True, text=True).stdout.split()
+    if len(out) != 2 or out[0] != "active":
+        return None
+    return time.monotonic() - int(out[1]) / 1e6
+
+
+def socket_stuck():
+    """Why the socket is considered hung, or None if it answered."""
+    up = uptime_secs()
+    if up is None or up < SETTLE_SECS:
+        _set_fails(0)
+        return None
+    try:
+        ok = subprocess.run(["tether", "status"], capture_output=True,
+                            timeout=PROBE_TIMEOUT).returncode == 0
+    except subprocess.TimeoutExpired:
+        ok = False
+    except FileNotFoundError:
+        return None
+    if ok:
+        _set_fails(0)
+        return None
+    fails = _get_fails() + 1
+    _set_fails(fails)
+    if fails < SOCKET_FAILS:
+        print(f"tether status failed ({fails}/{SOCKET_FAILS})")
+        return None
+    return f"control socket unresponsive for {fails} checks"
+
+
+def _get_fails():
+    try:
+        return int(open(FAILS).read())
+    except (FileNotFoundError, ValueError):
+        return 0
+
+
+def _set_fails(n):
+    with open(FAILS, "w") as f:
+        f.write(str(n))
+
+
+def map_stuck():
+    """Why MAP is considered wedged, or None."""
+    try:
+        lines = map_lines()
+    except FileNotFoundError:
+        return None
+    now = time.time()
+    if not lines or not lines[-1][1] or now - lines[-1][0] > FRESH_SECS:
+        return None
+
+    start = lines[-1][0]
+    for ts, busy in reversed(lines[:-1]):
+        if not busy or start - ts > GAP_SECS:
+            break
+        start = ts
+    if now - start < STREAK_SECS:
+        return None
+    return f"MAP refused as busy for {int(now - start)}s"
+
+
+def main():
+    reason = socket_stuck() or map_stuck()
+    if not reason:
+        return 0
+
+    try:
+        if time.time() - os.path.getmtime(STAMP) < COOLDOWN_SECS:
+            print(f"{reason}, but restarted recently; leaving it")
+            return 0
+    except FileNotFoundError:
+        pass
+
+    print(f"{reason}; restarting tetherd")
+    open(STAMP, "w").close()
+    _set_fails(0)
+    return subprocess.call(["systemctl", "--user", "restart", "tetherd.service"])
+
+
+if __name__ == "__main__":
+    sys.exit(main())

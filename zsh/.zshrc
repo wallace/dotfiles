@@ -69,7 +69,22 @@ prompt pure
 
 plugins=(git)
 
+# Our own completion functions (_set-speaker-count, _transcript-speakers, ...).
+# Must be on fpath before oh-my-zsh runs compinit.
+[ -d "$HOME/.zsh/completions" ] && fpath=("$HOME/.zsh/completions" $fpath)
+
 source $ZSH/oh-my-zsh.sh
+
+# Voice-pipeline commands: one recording per line, newest first, with a
+# heading per group (zsh otherwise packs entries that share a description
+# into unreadable columns).
+() {
+  local ctx=':completion:*:*:(transcript-speakers|set-speaker-count|retranscribe):*'
+  zstyle $ctx list-grouped false
+  zstyle $ctx group-name ''
+  zstyle $ctx sort false
+  zstyle "$ctx:descriptions" format '%F{yellow}%B%d%b%f'
+}
 
 # Set a larger history size (after oh-my-zsh loads)
 HISTSIZE=200000
@@ -240,6 +255,7 @@ claude() {
   fi
 }
 alias weechat='PYTHONHOME=/usr weechat'  # system python plugin; brew python3 on PATH hijacks its sys.path
+[ -x /usr/bin/gsettings ] && alias gsettings='/usr/bin/gsettings'  # brew glib's gsettings has no dconf backend; writes a keyfile GNOME never reads
 # chat: go to the running WeeChat if any tmux pane has it; otherwise start it in
 # a new "chat" window (inside tmux) or a "chat" session (outside). tmux-run
 # commands skip zsh aliases, so PYTHONHOME is spelled out here.

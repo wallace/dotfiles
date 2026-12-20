@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
-# Send a Signal message to a contact and record it in the local log.
+# Send a Signal message to a contact or group and record it in the local log.
 # Usage: sig-send CONTACT "message" [-a file ...]   or   echo text | sig-send CONTACT
-#   CONTACT: a name from ~/.config/sig/contacts
+#   CONTACT: a name from ~/.config/sig/contacts, or a group:NAME from that file
 # Uses the signal-cli user service's socket if running, else runs signal-cli directly.
 set -euo pipefail
 source "$(dirname "$(readlink -f "$0")")/sig-common.sh"
 
-[[ ${1:-} == -h || ${1:-} == --help || $# -eq 0 ]] && { sed -n '2,5p' "$0"; echo "Contacts: $(list_contacts)"; exit 0; }
-is_contact "$1" || { echo "sig-send: unknown contact '$1' (known: $(list_contacts))" >&2; exit 1; }
-name=${1,,}; to=${CONTACT[$name]}; shift
+[[ ${1:-} == -h || ${1:-} == --help || $# -eq 0 ]] && { sed -n '2,5p' "$0"; echo "Contacts: $(list_contacts)"; echo "Groups: $(list_groups)"; exit 0; }
+name=${1,,}; to=""; gid=""
+if is_group "$name"; then gid=${GROUP[$name]}
+elif is_contact "$name"; then to=${CONTACT[$name]}
+else echo "sig-send: unknown contact or group '$1' (contacts: $(list_contacts); groups: $(list_groups))" >&2; exit 1; fi
+shift
 
 msg=""; attach=()
 while (($#)); do
@@ -24,8 +27,9 @@ mkdir -p "$(dirname "$LOG")"
 files=$(printf '%s\n' "${attach[@]}" | jq -R 'select(length>0)' | jq -s .)
 
 if [[ -S $SOCK ]]; then
-  resp=$(jq -cn --arg to "$to" --arg m "$msg" --argjson f "$files" \
-    '{jsonrpc:"2.0", id:1, method:"send", params:({recipient:[$to], message:$m} + (if ($f|length)>0 then {attachments:$f} else {} end))}' \
+  resp=$(jq -cn --arg to "$to" --arg g "$gid" --arg m "$msg" --argjson f "$files" \
+    '{jsonrpc:"2.0", id:1, method:"send", params:((if $g != "" then {groupId:$g} else {recipient:[$to]} end) + {message:$m}
+      + (if ($f|length)>0 then {attachments:$f} else {} end))}' \
     | socat -t 30 - UNIX-CONNECT:"$SOCK")
   if [[ -z $resp ]] || jq -e '.error' <<<"$resp" >/dev/null; then
     echo "sig-send: send failed: $(jq -r '.error.message // "no response from signal-cli service"' <<<"${resp:-null}")" >&2; exit 1
@@ -35,9 +39,11 @@ else
   ts=$(date +%s%3N)
   args=(-a "$ACCOUNT" send --timestamp "$ts" -m "$msg")
   ((${#attach[@]})) && args+=(-a "${attach[@]}")
-  signal-cli "${args[@]}" "$to" >/dev/null
+  if [[ -n $gid ]]; then args+=(-g "$gid"); else args+=("$to"); fi
+  signal-cli "${args[@]}" >/dev/null
 fi
 
-jq -cn --argjson ts "$ts" --arg to "$to" --arg m "$msg" --argjson f "$files" \
-  '{envelope:{timestamp:$ts, syncMessage:{sentMessage:{timestamp:$ts, destinationNumber:$to, message:(if $m=="" then null else $m end), attachments:($f|map({filename:(split("/")|last)}))}}}, local:"sig-send"}' >> "$LOG"
+jq -cn --argjson ts "$ts" --arg to "$to" --arg g "$gid" --arg m "$msg" --argjson f "$files" \
+  '{envelope:{timestamp:$ts, syncMessage:{sentMessage:({timestamp:$ts}
+     + (if $g != "" then {groupInfo:{groupId:$g}} else {destinationNumber:$to} end) + {message:(if $m=="" then null else $m end), attachments:($f|map({filename:(split("/")|last)}))})}}, local:"sig-send"}' >> "$LOG"
 echo "Sent to ${name^^} at $(date -d @"${ts:0:10}" '+%a %H:%M')."
