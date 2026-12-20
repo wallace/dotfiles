@@ -106,3 +106,84 @@ Channel gmail-sent
 Channel gmail-drafts
 Channel gmail-flagged
 Channel gmail-archive
+
+# ---------------------------------------------------------------------------
+# Outlook.com (personal Microsoft account)
+#
+# Microsoft turned off password and app-password logins for IMAP/SMTP, so this
+# account authenticates with OAuth2 (SASL XOAUTH2). Three pieces make that work:
+#
+#   * mail-oauth2 (scripts/bin) prints a fresh access token. One-time setup is
+#     `mail-oauth2 --authorize outlook`, a browser consent; the refresh token
+#     then lives in the login keyring like the Gmail password above.
+#   * The address is not in this public file. UserCmd reads it from the
+#     untracked ~/.config/mail-oauth2/outlook.conf.
+#   * mbsync does XOAUTH2 through a Cyrus SASL plugin that Homebrew does not
+#     ship. It is built from github.com/moriyoshi/cyrus-sasl-xoauth2 against
+#     brew's cyrus-sasl and installed to ~/.local/lib/sasl2 (not brew's
+#     sasl2 dir, which lives in the Cellar and vanishes on upgrade):
+#       ./autogen.sh && ./configure --with-cyrus-sasl=$(brew --prefix cyrus-sasl) && make
+#       cp -P .libs/libxoauth2.so* ~/.local/lib/sasl2/
+#     mailsync puts that directory on SASL_PATH, so run `mailsync outlook`
+#     rather than bare `mbsync outlook`.
+#
+# Unlike Gmail, Outlook folders are real folders, not labels, so an expunge is
+# a real delete. Every channel below therefore expunges only locally (Expunge
+# Near): mail moved or deleted on the server disappears here, but deleting in
+# neomutt only sets \Deleted on the server copy and never expunges it. Create
+# Near so a mistyped folder name errors out instead of creating it remotely.
+IMAPAccount outlook
+Host outlook.office365.com
+Port 993
+UserCmd "mail-oauth2 --email outlook"
+PassCmd "mail-oauth2 outlook"
+AuthMechs XOAUTH2
+TLSType IMAPS
+CertificateFile /etc/ssl/certs/ca-certificates.crt
+
+IMAPStore outlook-remote
+Account outlook
+
+# Nested inside the Gmail tree because that is notmuch's database root;
+# moving the root to ~/.mail would rename every folder: query in .muttrc and
+# the post-new hook. notmuch sees these as folder:outlook/INBOX etc.
+MaildirStore outlook-local
+Path ~/.mail/jonathanwallace-gmail.com/outlook/
+Inbox ~/.mail/jonathanwallace-gmail.com/outlook/INBOX
+SubFolders Verbatim
+
+Channel outlook-inbox
+Far :outlook-remote:"INBOX"
+Near :outlook-local:INBOX
+Create Near
+SyncState *
+Expunge Near
+
+Channel outlook-sent
+Far :outlook-remote:"Sent Items"
+Near :outlook-local:sent
+Create Near
+SyncState *
+Expunge Near
+
+Channel outlook-drafts
+Far :outlook-remote:"Drafts"
+Near :outlook-local:drafts
+Create Near
+SyncState *
+Expunge Near
+
+# Append-only, like gmail-archive: no Gone, nothing ever expunged locally.
+Channel outlook-archive
+Far :outlook-remote:"Archive"
+Near :outlook-local:archive
+Create Near
+SyncState *
+Sync New Flags
+Expunge None
+
+Group outlook
+Channel outlook-inbox
+Channel outlook-sent
+Channel outlook-drafts
+Channel outlook-archive

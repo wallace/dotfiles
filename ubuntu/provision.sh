@@ -35,6 +35,7 @@ EMOJI_EXT_CHOICE=""  # Emoji Copy extension presence, reported in the summary
 EMOJI_MGR_CHOICE=""  # Extension Manager package state, reported in the summary
 EMOJI_KEY_CHOICE=""  # Emoji Copy shortcut, reported in the summary
 WAYPIPE_CHOICE=""    # waypipe presence, reported in the summary
+SCREENSHOT_CHOICE="" # Shift+Super+4 screenshot shortcut, reported in the summary
 
 # Reuse the installer functions from the minimal script by sourcing the parts
 # we need. They are duplicated here rather than extracted so each script stays
@@ -901,6 +902,7 @@ ${C_GREEN}───────────────────────�
   emoji hotkey     ${EMOJI_HOTKEY_CHOICE:-not configured}
   emoji shortcut   ${EMOJI_KEY_CHOICE:-not configured}
   emoji picker     ${EMOJI_EXT_CHOICE:-not checked}
+  screenshot       ${SCREENSHOT_CHOICE:-not configured}
   ext manager      ${EMOJI_MGR_CHOICE:-not checked}
   waypipe          ${WAYPIPE_CHOICE:-not configured}
   ubuntu pro       ${UBUNTU_PRO_CHOICE:-not checked}
@@ -954,6 +956,7 @@ main() {
   install_waypipe
   setup_keyboard
   setup_emoji_input
+  setup_screenshot_hotkey
   setup_ubuntu_pro
   install_telegram
   install_signal

@@ -1,0 +1,12 @@
+# Restart tetherd when it is wedged after a boot: either its control socket
+# stops answering (`tether status` fails on two checks in a row) or its MAP
+# (messages) session is stuck behind an orphaned obexd session. See the
+# docstring in scripts/bin/tether-watchdog for both mechanisms. A healthy
+# daemon is never touched, and restarts are limited to one per 10 minutes.
+[Unit]
+Description=Restart tetherd if its control socket hangs or MAP is stuck "busy"
+After=tetherd.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I %h/bin/tether-watchdog

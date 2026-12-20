@@ -242,6 +242,17 @@ firewall immediately and will refuse to do so over a remote session whose
 client IP falls outside the block, which is the failure mode it is protecting
 you from.
 
+If this box also runs the Proton VPN app with its kill switch on, Tailscale
+goes offline: the kill switch's dummy default route swallows tailscaled's own
+(fwmark `0x80000`) traffic. A NetworkManager dispatcher script routes just that
+marked traffic out the real uplink on whatever network you're on, leaving the
+kill switch in force for everything else:
+
+```
+$ sudo install -m 755 ubuntu/networkmanager/90-tailscale-killswitch-bypass /etc/NetworkManager/dispatcher.d/
+$ sudo /etc/NetworkManager/dispatcher.d/90-tailscale-killswitch-bypass - up   # apply now
+```
+
 Skip Tailscale and `./ubuntu/harden-ssh.sh` alone is still fine — see
 [Ubuntu desktop provisioning](#ubuntu-desktop-provisioning) for the variants.
 Neither script runs as part of provisioning, and neither has been run on a box
@@ -322,18 +333,23 @@ up first — see [step 10](#10-remote-access-optional-and-last).
 
 For native Windows usage (not WSL), you can use the git configuration directly.
 
-Run these commands in PowerShell:
+Run these in a **normal (not elevated)** PowerShell — `cd ~` first if it opened
+in `C:\windows\system32`:
 
 ```
-# Install Git for Windows if not already installed
-winget install Git.Git
+# Install Git first: gh's login step configures Git and fails without it
+# ("unable to find git executable in PATH")
+winget install --id Git.Git
+winget install --id GitHub.cli
 
-# Install GitHub CLI for credential handling
-winget install GitHub.cli
-gh auth login
+# Open a NEW PowerShell window so git and gh are on PATH, then:
+gh auth login      # GitHub.com, web browser, HTTPS, "Set up gh as your Git credential helper"
+gh auth setup-git  # re-run if gh auth login ran before Git was installed
 
-# Navigate to the dotfiles directory
-cd path\to\dotfiles
+# Clone into your home folder
+cd ~
+gh repo clone wallace/dotfiles
+cd dotfiles
 
 # Copy git config to user home directory
 # Remove existing files if they exist (handles symlinks/junctions)
@@ -345,6 +361,11 @@ Copy-Item .\git\.gitconfig-windows $env:USERPROFILE\.gitconfig-windows
 # Create vim backup directory
 New-Item -ItemType Directory -Force -Path $env:USERPROFILE\.vim-tmp
 ```
+
+gh's default login uses an expiring token that it refreshes; Git only picks up
+the refreshed token if gh is its credential helper, so don't skip
+`gh auth setup-git` or HTTPS pulls start failing within hours. (Once the git
+config below is copied in, `.gitconfig-windows` sets the same helper.)
 
 Optional tools:
 
@@ -371,6 +392,45 @@ Install-Module z -Scope CurrentUser -Force
 New-Item -ItemType Directory -Force -Path "$env:USERPROFILE\Documents\PowerShell"
 New-Item -ItemType HardLink -Path "$env:USERPROFILE\Documents\PowerShell\Microsoft.PowerShell_profile.ps1" -Target "$PWD\powershell\Documents\PowerShell\Microsoft.PowerShell_profile.ps1" -Force
 ```
+
+Mouse scroll direction (natural / Mac-style, e.g. for a Magic Mouse). Windows
+only offers this switch for touchpads; for mice it is a per-device registry
+value, set by [windows/Set-MouseScrollDirection.ps1](windows/Set-MouseScrollDirection.ps1).
+Connect the mouse, then in an **elevated** PowerShell:
+
+```
+# Natural scrolling for every connected mouse (-Filter '*004C*' = Apple mice only)
+powershell -ExecutionPolicy Bypass -File .\windows\Set-MouseScrollDirection.ps1
+# Undo
+powershell -ExecutionPolicy Bypass -File .\windows\Set-MouseScrollDirection.ps1 -Direction Traditional
+```
+
+Switch the mouse off and on (or sign out and back in) afterwards. A Magic Mouse
+needs Apple's Boot Camp driver or Magic Utilities before it scrolls at all.
+
+One-click Remote Desktop to a Linux box (e.g. GNOME Remote Desktop over
+Tailscale): [windows/New-RdpShortcut.ps1](windows/New-RdpShortcut.ps1) puts a
+shortcut on the Desktop that runs `mstsc /v:<host>`, and saves the login in
+Credential Manager, so double-clicking connects with no prompts. Run it in a
+**normal** PowerShell as the user who will use the shortcut (saved credentials
+are per Windows user):
+
+```
+powershell -ExecutionPolicy Bypass -File .\windows\New-RdpShortcut.ps1 -ComputerName <host-or-100.x-ip> -Name <label>
+# Forget the saved login
+cmdkey /delete:TERMSRV/<host-or-100.x-ip>
+```
+
+It makes a `.lnk`, not a `.rdp` file, because since the April 2026 security
+update Windows shows a "Caution: Unknown remote connection" dialog every time
+an unsigned `.rdp` file is opened. Settings such as clipboard and audio come
+from Remote Desktop Connection's defaults: change them under **Show Options**
+and click **Save**.
+
+For GNOME Remote Desktop the login is the one set with
+`grdctl rdp set-credentials`, not the Linux account password. On first connect,
+tick "Don't ask me again for connections to this computer" at the certificate
+warning.
 
 #### All Platforms
 

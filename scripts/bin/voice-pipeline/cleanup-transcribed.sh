@@ -46,7 +46,7 @@ UNTRANSCRIBED="$DROPBOX_BASE/voice-memos/untranscribed"
 # With clickable transcript timestamps, audio is archived into the Obsidian
 # vault (VOICE_PIPELINE_AUDIO_ARCHIVE) so Media Extended links resolve.
 ARCHIVE="${VOICE_PIPELINE_AUDIO_ARCHIVE:-$DROPBOX_BASE/voice-memos/transcribed}"
-LOG="$HOME/Library/Logs/voice-pipeline.log"
+LOG="${VOICE_PIPELINE_LOG:-$HOME/.local/state/voice-pipeline/voice-pipeline.log}"
 
 mkdir -p "$(dirname "$LOG")"
 mkdir -p "$OBSIDIAN_INBOX"

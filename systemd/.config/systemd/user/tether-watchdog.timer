@@ -1,0 +1,13 @@
+[Unit]
+Description=Check tetherd's MAP session every minute
+
+[Timer]
+# A calendar spec, not OnUnitActiveSec: a oneshot enabled long after boot
+# computes no next elapse from OnUnitActiveSec and fires only once (same
+# reason as mailsync@gmail-inbox.timer). The script itself is a tail of the
+# log and a regex, so once a minute costs nothing.
+OnCalendar=minutely
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target

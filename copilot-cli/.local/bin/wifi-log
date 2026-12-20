@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Append one sample of Wi-Fi link + internet quality to ~/.local/share/wifi-log/YYYY-MM.csv
 set -u
-IFACE=${WIFI_LOG_IFACE:-wlp15s0}
+# Default: the Wi-Fi interface carrying the default route (built-in or USB dongle).
+IFACE=${WIFI_LOG_IFACE:-$(ip -o route show default | awk '{for(i=1;i<=NF;i++) if($i=="dev") print $(i+1)}' | grep -m1 "^wl" || echo wlp15s0)}
 INET=${WIFI_LOG_INET:-1.1.1.1}
 DIR=${XDG_DATA_HOME:-$HOME/.local/share}/wifi-log
 OUT="$DIR/$(date +%Y-%m).csv"

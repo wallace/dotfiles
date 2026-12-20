@@ -14,5 +14,6 @@ ROSTER_DIR="${TRANSCRIPT_ROSTER_DIR:?Set TRANSCRIPT_ROSTER_DIR to the vault tran
 exec "$PYTHON" "$CODE_DIR/transcript_pipeline.py" \
   --speakers "$ROSTER_DIR/speakers.yaml" \
   --people   "$ROSTER_DIR/people.yaml" \
+  ${VOICE_PIPELINE_CONFIG:+--config "$VOICE_PIPELINE_CONFIG"} \
   ${VOICE_PIPELINE_AUDIO_ARCHIVE:+--audio-dir "$VOICE_PIPELINE_AUDIO_ARCHIVE"} \
   "$@"

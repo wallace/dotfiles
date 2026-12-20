@@ -469,6 +469,34 @@ sudo sed -i 's/^XKBOPTIONS=.*/XKBOPTIONS=""/' /etc/default/keyboard
 gsettings reset org.gnome.desktop.input-sources xkb-options
 ```
 
+## Screenshot: Shift+Super+4
+
+Apple keyboards have no Print Screen key, so `setup_screenshot_hotkey`
+(`lib/common.sh`) adds the macOS chord **Shift+Super+4** (Shift+⌘+4) to
+`org.gnome.shell.keybindings show-screenshot-ui`, next to `Print`. That opens
+GNOME's screenshot UI in area-select mode. GNOME has no direct "area" binding:
+`screenshot` (Shift+Print) captures the full screen immediately.
+
+Ubuntu Dock binds the same chord by default (`app-shift-hotkey-4`, "new window
+of dock app 4"). The script clears that, but only if it still has the stock
+value, then restarts the dock extension. The dock only grabs its hotkeys when
+it starts, so without the restart the chord keeps opening dock app 4. Skip all
+of this with `SKIP_SCREENSHOT=1` (provision-minimal.sh).
+
+**Use `/usr/bin/gsettings`, not the Homebrew one.** Homebrew's `glib` installs
+a `gsettings` that comes first on PATH but has no dconf module. It writes to
+`~/.config/glib-2.0/settings/keyfile` instead, reports success, and reads its
+own writes back, while GNOME never sees them. The scripts wrap `gsettings` to
+call `/usr/bin/gsettings` for this reason.
+
+To undo:
+
+```bash
+gsettings reset org.gnome.shell.keybindings show-screenshot-ui
+gsettings reset org.gnome.shell.extensions.dash-to-dock app-shift-hotkey-4
+gnome-extensions disable ubuntu-dock@ubuntu.com && gnome-extensions enable ubuntu-dock@ubuntu.com
+```
+
 ## Verifying what the scripts did
 
 ```bash

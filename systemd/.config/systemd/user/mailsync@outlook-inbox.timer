@@ -1,0 +1,13 @@
+# Outlook.com counterpart of mailsync@gmail-inbox.timer. Offset by two minutes
+# so it doesn't fire at the same moment as the Gmail poll; both share
+# mailsync's lock anyway, so a collision would only queue, not clash.
+[Unit]
+Description=Sync the Outlook.com inbox every 5 minutes
+
+[Timer]
+OnCalendar=*:2/5
+Persistent=false
+RandomizedDelaySec=30
+
+[Install]
+WantedBy=timers.target
