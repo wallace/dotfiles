@@ -105,4 +105,48 @@ disable_hotkey 65 1572864
 ACTIVATE=/System/Library/PrivateFrameworks/SystemAdministration.framework/Resources/activateSettings
 [ -x "$ACTIVATE" ] && "$ACTIVATE" -u || true
 
+# ---------------------------------------------------------------------------
+# Alfred: hotkey -> Cmd-Space
+# ---------------------------------------------------------------------------
+#
+# Alfred keeps the hotkey per machine in its (possibly synced) preferences
+# bundle, at preferences/local/<localhash>/hotkey/prefs.plist; prefs.json
+# says which bundle and hash this machine uses. Alfred only grabs the hotkey
+# at launch, so it must be restarted after Spotlight releases Cmd-Space.
+# Skipped if Alfred hasn't been launched yet (no prefs.json).
+
+ALFRED_JSON="$HOME/Library/Application Support/Alfred/prefs.json"
+if [ -f "$ALFRED_JSON" ]; then
+  say "Setting Alfred hotkey to Cmd-Space"
+
+  bundle=$(plutil -extract current raw -o - "$ALFRED_JSON" 2>/dev/null ||
+    echo "$HOME/Library/Application Support/Alfred/Alfred.alfredpreferences")
+  hash=$(plutil -extract localhash raw -o - "$ALFRED_JSON")
+  hotkey_dir="$bundle/preferences/local/$hash/hotkey"
+  mkdir -p "$hotkey_dir"
+
+  cat > "$hotkey_dir/prefs.plist" <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>default</key>
+    <dict>
+        <key>key</key><integer>49</integer>
+        <key>mod</key><integer>1048576</integer>
+        <key>string</key><string> </string>
+    </dict>
+</dict>
+</plist>
+EOF
+
+  # Restart Alfred so it picks up the hotkey. (AppleScript quit can hang.)
+  if pgrep -x Alfred >/dev/null; then
+    pkill -x Alfred || true
+    for _ in 1 2 3 4 5 6 7 8 9 10; do pgrep -x Alfred >/dev/null || break; sleep 1; done
+    sleep 2
+    open -b com.runningwithcrayons.Alfred || true
+  fi
+fi
+
 say "Done"
