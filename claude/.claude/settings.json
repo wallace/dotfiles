@@ -68,7 +68,8 @@
   "enabledPlugins": {
     "ruby-lsp@claude-plugins-official": true,
     "frontend-design@claude-plugins-official": false,
-    "levels-fyi@levels-fyi": true
+    "levels-fyi@levels-fyi": true,
+    "swift-lsp@claude-plugins-official": true
   },
   "extraKnownMarketplaces": {
     "claude-code-plugins": {
