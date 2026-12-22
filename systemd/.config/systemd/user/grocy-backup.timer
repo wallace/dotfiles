@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily restic snapshot of Grocy
+
+[Timer]
+# After mail-backup (03:30 + up to 20min) and before Sunday's offsite copy.
+OnCalendar=*-*-* 04:30:00
+Persistent=true
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target

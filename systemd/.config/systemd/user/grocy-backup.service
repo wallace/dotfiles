@@ -1,0 +1,16 @@
+# Snapshot Grocy into the restic repository on /mnt/bulk, which offsite-backup
+# replicates weekly.
+[Unit]
+Description=Snapshot Grocy into restic on /mnt/bulk
+Documentation=man:restic(1)
+RequiresMountsFor=/mnt/bulk
+# Same repository as mail-backup: wait if both are started together.
+After=mail-backup.service
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/bin:/home/linuxbrew/.linuxbrew/bin:/usr/bin:/bin
+Environment=GROCY_BACKUP_REPO=/mnt/bulk/mail-restic
+ExecStart=%h/bin/grocy-backup
+Nice=10
+IOSchedulingClass=idle

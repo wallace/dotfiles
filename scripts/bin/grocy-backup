@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+#
+# grocy-backup
+#
+# Snapshot a Docker-hosted Grocy (compose file, config and database) into a
+# restic repository. offsite-backup then replicates that repository.
+#
+# The live SQLite file is excluded and a copy made with sqlite3's .backup is
+# stored instead: reading the live file while Grocy writes could capture a
+# torn, unusable database.
+#
+# Restore: stop the container, restore the snapshot, then copy
+# grocy-backup/grocy.db over <grocy dir>/config/data/grocy.db.
+#
+# Configuration:
+#   GROCY_BACKUP_REPO  restic repository path (required). Shared with
+#                      mail-backup, so it uses the same keyring password.
+#   GROCY_DIR          Grocy compose directory (default: ~/grocy)
+
+set -euo pipefail
+
+repo="${GROCY_BACKUP_REPO:-}"
+src="${GROCY_DIR:-$HOME/grocy}"
+db="$src/config/data/grocy.db"
+
+if [ -z "$repo" ]; then
+    echo "grocy-backup: GROCY_BACKUP_REPO is unset" >&2
+    exit 64  # EX_USAGE
+fi
+if [ ! -d "$repo" ]; then
+    echo "grocy-backup: $repo not found -- is the drive mounted?" >&2
+    exit 69  # EX_UNAVAILABLE
+fi
+if [ ! -s "$db" ]; then
+    echo "grocy-backup: $db is missing or empty" >&2
+    exit 66  # EX_NOINPUT
+fi
+
+# A fixed path, not mktemp: restic groups snapshots by path for retention.
+stage="${XDG_STATE_HOME:-$HOME/.local/state}/grocy-backup"
+mkdir -p "$stage"
+chmod 700 "$stage"
+rm -f "$stage/grocy.db.tmp"
+sqlite3 -readonly -cmd '.timeout 30000' "$db" ".backup '$stage/grocy.db.tmp'"
+
+# Refuse to snapshot a damaged database; the last good copy stays in place.
+result=$(sqlite3 -readonly "$stage/grocy.db.tmp" 'pragma integrity_check')
+if [ "$result" != ok ]; then
+    echo "grocy-backup: integrity check failed: $result" >&2
+    exit 65  # EX_DATAERR
+fi
+mv -f "$stage/grocy.db.tmp" "$stage/grocy.db"
+
+export RESTIC_REPOSITORY="$repo"
+export RESTIC_PASSWORD_COMMAND="secret-tool lookup service restic repo mail"
+
+# --retry-lock: mail-backup may still be pruning or checking this repository.
+restic backup --retry-lock 15m --tag grocy --verbose \
+    --exclude "$db" --exclude "$db-journal" --exclude "$db-wal" --exclude "$db-shm" \
+    --exclude "$src/config/data/viewcache" \
+    "$src" "$stage"
+
+# No --prune or check here: mail-backup does both for this repository.
+restic forget --retry-lock 15m --tag grocy \
+    --keep-daily 14 --keep-weekly 8 --keep-monthly 24
