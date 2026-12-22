@@ -21,4 +21,4 @@ mechanical steps, and write pending decisions into today's daily note as \
 described in the skill's autonomous-mode section. Finish with a short \
 summary of what changed." \
   --permission-mode acceptEdits \
-  --allowedTools "Read,Write,Edit,Glob,Grep,Bash"
+  --allowedTools "Read,Write,Edit,Glob,Grep,Bash,mcp__claude_ai_Google_Calendar__list_events"
